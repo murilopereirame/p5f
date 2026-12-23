@@ -1,0 +1,4 @@
+build/
+third_party/
+p2f-lib/
+*.zip

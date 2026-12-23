@@ -1,0 +1,48 @@
+# Tests on Linux: the app against a mock peer-to-file server (tests/host),
+# the WireGuard tunnel against wireguard-go (tests/wg), and unit tests.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Fetch dependencies
+        run: scripts/fetch_deps.sh
+      - name: App and unit tests
+        run: make test
+
+  wireguard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.22"
+          cache-dependency-path: tests/wg/peer/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-cryptography
+      - name: Fetch dependencies
+        run: scripts/fetch_deps.sh
+      - name: WireGuard tests
+        run: tests/wg/run.sh

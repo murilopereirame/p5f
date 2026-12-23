@@ -1,0 +1,29 @@
+# The app (src/, wg/) for Linux with a scripted controller, for the tests.
+# Run from the repository root: make -f tests/host/Makefile
+include wg/wg.mk
+
+CC      ?= cc
+OUT     := build/host-test
+LIBP2F  := p2f-lib/build/host/libp2f.a
+APP_DIR := $(CURDIR)/$(OUT)/data
+CFLAGS  := -O2 -g -Wall -Wno-unused-parameter -Wno-format-truncation -pthread \
+           -Isrc -Ithird_party/font8x8 $(WG_INC) -Ip2f-lib/include \
+           -DAPP_DIR='"$(APP_DIR)"' -DP5F_VERSION='"test"'
+OBJS    := $(patsubst %.c,$(OUT)/%.o,$(WG_SRC) src/app.c src/gfx.c src/retry.c tests/host/os_host.c)
+
+$(OUT)/p5f: $(OBJS) $(LIBP2F)
+	$(CC) -pthread -o $@ $^
+
+$(LIBP2F): FORCE
+	$(MAKE) -C p2f-lib build/host/libp2f.a
+
+$(OUT)/third_party/%.o: third_party/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -w -c -o $@ $<
+
+$(OUT)/%.o: %.c $(wildcard src/*.h wg/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+.PHONY: FORCE
+FORCE:

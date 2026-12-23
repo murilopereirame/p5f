@@ -1,0 +1,103 @@
+# Build the PS5 app on every merge to main, on every pull request, on every
+# published GitHub release, or by hand (Actions tab -> "Build PS5 app" ->
+# Run workflow).
+#
+# The zip is kept as a workflow artifact.
+#   - A build from main also updates the "latest" pre-release, so the newest
+#     zip is always at https://github.com/<owner>/<repo>/releases/tag/latest
+#   - A build for a release attaches the zip to that release.
+#
+# actions/checkout must be v7 or newer: older ones cannot check out this
+# repository (SHA-256 object ids).
+name: Build PS5 app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      p2f_lib_ref:
+        description: "Build with this p2f-lib branch/tag/commit instead of the one in p2f-lib.ref (leave empty for the pinned one)"
+        required: false
+        default: ""
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SDK_VERSION: v0.50
+  SDK_SHA256: 2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 zip unzip
+      - name: Install the PS5 SDK
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/sdk.zip" \
+            "https://github.com/ps5-payload-dev/sdk/releases/download/$SDK_VERSION/ps5-payload-sdk.zip"
+          echo "$SDK_SHA256  $RUNNER_TEMP/sdk.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/sdk.zip" -d "$RUNNER_TEMP"
+          echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
+      - name: Fetch dependencies
+        run: |
+          scripts/fetch_deps.sh
+          echo "P2F_LIB_BUILT=$(cat p2f-lib/VERSION) ($(git -C p2f-lib rev-parse --short HEAD))" >> "$GITHUB_ENV"
+        env:
+          P2F_LIB_REF: ${{ inputs.p2f_lib_ref }}
+
+      - name: Build
+        run: make -j"$(nproc)"
+
+      - name: Name the zip
+        id: zip
+        run: |
+          if [ "$EVENT" = release ]; then
+            name="p5f-ps5-$TAG.zip"
+          else
+            name="p5f-ps5-$(git rev-parse --short HEAD).zip"
+          fi
+          cp P5F.zip "$name"
+          echo "file=$name" >> "$GITHUB_OUTPUT"
+          echo "### PS5 app" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$name\`, $(stat -c %s "$name") bytes, p2f-lib $P2F_LIB_BUILT" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.zip.outputs.file }}
+          path: ${{ steps.zip.outputs.file }}
+          if-no-files-found: error
+
+      - name: Attach the zip to the release
+        if: github.event_name == 'release' && github.event.release.tag_name != 'latest'
+        run: gh release upload "$TAG" "$FILE" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          FILE: ${{ steps.zip.outputs.file }}
+
+      - name: Update the "latest" pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest "$FILE" --prerelease \
+            --target "$GITHUB_SHA" --title "Latest build (main)" \
+            --notes "Built from $GITHUB_SHA with p2f-lib $P2F_LIB_BUILT. Unpack the zip in /data/homebrew on the PS5 and start P5F from the Homebrew Launcher."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: ${{ steps.zip.outputs.file }}
