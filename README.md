@@ -1,0 +1,235 @@
+# P5F (powered by P2F)
+
+A PS5 homebrew app that downloads files from a
+[peer-to-file](https://github.com/murilopereirame/peer-to-file) server. It is
+the PS5 version of [P2PS](https://github.com/murilopereirame/p2ps) (PS4) and
+has the same features. The download client is
+[p2f-lib](https://github.com/murilopereirame/p2f-lib).
+
+- Browse the server and queue files or whole folders.
+- A queue with pause, resume, cancel and reorder. It survives a restart.
+- Resumable downloads, decrypted on the console (AES-256-CTR) and checked
+  with SHA-256.
+- HTTP or HTTPS (TLS 1.2, with certificate check).
+- An optional [WireGuard](#wireguard) tunnel to reach a server that is only
+  on your VPN.
+
+**Status:** the app logic is tested on Linux. The PS5 build has not been
+tried on a real console yet.
+
+## Install
+
+You need a jailbroken PS5 with the
+[Homebrew Launcher](https://github.com/ps5-payload-dev/websrv) (websrv)
+running, and a way to copy files to it (for example FTP).
+
+1. Get the zip from the [releases](../../releases), or build it (below).
+2. Unpack it in `/data/homebrew`, so that `/data/homebrew/P5F/eboot.elf`
+   exists. (`homebrew/` on a USB drive works too.)
+3. Start **P5F** from the Homebrew Launcher once. The app writes
+   `/data/p5f/config.ini`.
+4. Edit that file:
+   ```ini
+   url   = https://files.example.com
+   token = p2f_...
+   dest  = /data/p5f/downloads
+   ```
+   `url` can also be plain HTTP with a port (`http://10.0.0.1:8000`).
+   Optional keys: `ca` ([HTTPS](#https)), `dns` ([host names](#host-names-dns)),
+   `wireguard` ([WireGuard](#wireguard)) and `retry_expire` ([retries](#retries)).
+   A comment needs its own line, starting with `#`.
+   Make the token on the server with `node src/server/cli.ts add-token <user> <name>`.
+5. Start the app again. To end it, close it from the PS5's own menu.
+
+### Why not an app on the home screen?
+
+P2PS is a `.pkg` with its own home screen icon. On the PS5, an installed
+homebrew title runs in a sandbox and should not count on reaching `/data` or
+a USB drive, so it could not save downloads where you can use them. An app
+started by the Homebrew Launcher has normal file access.
+
+## Use
+
+L1 and R1 switch between the file list and the queue. The bottom panel always
+shows the download in progress and the next item in the queue.
+
+File list:
+
+| Button | Action |
+|---|---|
+| Up / Down | Move the cursor (hold to repeat). |
+| Left / Right | Move one page. |
+| X | Open a folder, or add a file to the queue. |
+| Triangle | Add the current folder to the queue. |
+| O | Go to the parent folder. |
+| Square | Pause the current download (the bytes stay on disk). |
+| Options | Refresh the list. |
+| R1 | Show the queue. |
+
+Queue (every item, in order, with its state: waiting, downloading, paused,
+failed or done):
+
+| Button | Action |
+|---|---|
+| Up / Down, Left / Right | Move the cursor / one page. |
+| X | Pause the item, or resume a paused or failed one (it continues where it stopped). |
+| Square | Cancel: take the item out of the queue (stops it if it is downloading; the bytes already on disk stay). |
+| Triangle | Download this item next. |
+| L2 / R2 | Move the item up / down. |
+| Options | Clear the finished items. |
+| O or L1 | Back to the file list. |
+
+The app retries a failed download and resumes each time (see "Retries" below).
+The unfinished queue is kept in `/data/p5f/queue.txt`, so paused and waiting
+items are still there when you start the app again.
+The log is in `/data/p5f/p5f.log`.
+
+### HTTPS
+
+- The app trusts the Mozilla CA list (118 roots, built in). A certificate from
+  Let's Encrypt or another public CA works with no extra setup.
+- For a private CA or a self-signed certificate, copy the CA (or the
+  self-signed certificate) as PEM to the PS5 and set `ca = /data/p5f/ca.pem`.
+  Then the app trusts only that file.
+- The certificate must name the host in `url` (DNS name or IP address).
+- The PS5 clock must be correct. A wrong date makes valid certificates fail.
+- TLS 1.2 only. Nginx, Caddy, Traefik and Cloudflare accept TLS 1.2 by default.
+- The CA list is part of p2f-lib (`scripts/gen_ca_bundle.py` there).
+
+### Host names (DNS)
+
+The app finds the server address in this order:
+
+1. An IP address in `url` needs no lookup.
+2. If `dns` is set, the app asks only that DNS server.
+3. Else the PS5 system resolver.
+4. If that fails, the app asks the DNS servers in the PS5 network settings directly.
+
+The result is kept for 5 minutes. If no step works, the error shows the reason
+for each step (for example `NXDOMAIN` or `no answer`).
+If the name exists only in your LAN or VPN, set `dns` to the DNS server that knows it.
+
+### WireGuard
+
+The app can reach the server through a WireGuard tunnel, for example a
+server that is only on your home VPN. The PS5 cannot create a VPN
+interface, so the tunnel runs inside the app (WireGuard over a userspace
+TCP/IP stack) and only the app's own connections use it.
+
+1. Make a peer for the PS5 on your WireGuard server and export its
+   `wg-quick` config (the same file you would import on a phone).
+2. Copy it to the PS5, for example `/data/p5f/wg.conf`, and add
+   `wireguard = /data/p5f/wg.conf` to `config.ini`.
+3. Set `url` to the server's address inside the VPN, for example
+   `http://10.0.0.5:8000`.
+
+```ini
+[Interface]
+PrivateKey = ...
+Address    = 10.66.0.2/32
+DNS        = 10.66.0.1           # optional: names in url are looked up here
+MTU        = 1420                # optional
+
+[Peer]
+PublicKey           = ...
+PresharedKey        = ...         # optional
+Endpoint            = vpn.example.com:51820
+AllowedIPs          = 10.66.0.0/24, 10.0.0.0/24
+PersistentKeepalive = 25          # optional
+```
+
+- The screen header shows the tunnel: "WireGuard up: ... (last packet Ns
+  ago)" or "WireGuard: connecting to ...".
+- Only addresses in `AllowedIPs` go into the tunnel; others use the normal
+  network. `AllowedIPs = 0.0.0.0/0` sends everything through it.
+- With `DNS`, host names in `url` are looked up through the tunnel first,
+  then the normal way.
+- One `[Peer]`, IPv4 only (IPv6 entries are skipped). `ListenPort` is optional.
+- If the handshake does not finish within 15 s the download fails with
+  "no WireGuard handshake with ..." (wrong key, endpoint or port blocked).
+- An error in the file stops the app at start with the reason; fix the
+  file or remove the `wireguard` line.
+
+### Notes
+
+- Keep the app in the foreground. The PS5 suspends or closes it otherwise.
+- A USB drive is at `/mnt/usb0`. FAT32 cannot keep files larger than 4 GB. Use exFAT.
+- Text on screen uses an 8x8 font with Latin-1 characters. Other characters show as `?`.
+- If the screen cannot be opened, a notification shows the call that failed.
+
+## Retries
+
+When a download fails with an error that can be retried (network drop,
+timeout, server busy), the app waits 2, 4, 8 ... up to 30 seconds and resumes
+where it stopped. Each failed try counts for `retry_expire` seconds (default
+600, 10 minutes) and then expires, so the retry count goes back down over
+time. The item is marked failed only when 8 tries fail within that time. A
+long download with a failure now and then keeps going; a server that is down
+gives up after a few minutes. The download panel shows `Retries N/8` and when
+the next one expires. Set `retry_expire = 0` to never expire tries (8 tries
+in total).
+
+## Build
+
+Needs `clang-18` and `lld-18` (or newer), `zip`, and the
+[ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) (tested with v0.50).
+
+```sh
+git clone https://github.com/murilopereirame/p5f.git
+cd p5f
+scripts/fetch_deps.sh                       # p2f-lib, mbedTLS, cJSON, font8x8, lwIP, wireguard-lwip
+export PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
+make                                        # -> P5F.zip
+make deploy PS5_HOST=192.168.1.50           # copy it to the PS5 over FTP (port 2121)
+```
+
+| Path | Contents |
+|---|---|
+| `src/` | The app: screens, queue, retries. No console code; `os.h` is what it needs from the system. |
+| `ps5/` | The PS5 side: video out, controllers, notifications (`os_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
+| `wg/` | The WireGuard tunnel (the same code as in P2PS). |
+| `p2f-lib.ref` | The p2f-lib commit to build with. `scripts/fetch_deps.sh` checks it out in `p2f-lib/`. |
+| `tests/` | Tests that run on Linux. |
+
+### p2f-lib version
+
+To move to a new p2f-lib, put its commit id in `p2f-lib.ref` and run
+`scripts/fetch_deps.sh`. To only try one: `P2F_LIB_REF=<branch> scripts/fetch_deps.sh`.
+
+It is not a git submodule because this repository was made with SHA-256
+object ids, and git cannot have a SHA-1 repository (p2f-lib) as a submodule
+of a SHA-256 one.
+
+### Tests
+
+`make test` builds the whole app for Linux and drives it with scripted button
+presses against p2f-lib's mock server: first start, file and folder
+downloads, pause, restart and resume, a dropped connection, cancel, and no
+server. It also tests the retry counter and the pixel order. Needs Node 20+.
+
+`tests/wg/run.sh` tests the tunnel against
+[wireguard-go](https://git.zx2c4.com/wireguard-go). Needs Go, Node 20+ and
+`python3-cryptography`.
+
+### CI and releases
+
+- `build.yml` builds the zip on pull requests, on merges to `main` (also
+  updates the [`latest` pre-release](../../releases/tag/latest)) and on
+  published releases (attaches `p5f-ps5-<tag>.zip`).
+- `test.yml` runs the tests.
+- `bump-version.yml` ("Bump version", run by hand) raises `VERSION` in the
+  `Makefile`, commits it to `main` and tags it `v<version>`.
+
+To release: run "Bump version", then publish a release from the new tag.
+
+## Licenses
+
+- This code: MIT (same as P2PS and p2f-lib).
+- `ps5/tile.c` is based on the PS5 port of SDL (zlib license, in the file).
+- p2f-lib bundles mbedTLS (Apache-2.0), cJSON (MIT) and the Mozilla CA list
+  (MPL-2.0). font8x8: public domain. The tunnel uses lwIP and wireguard-lwip
+  (BSD-3-Clause).
+- The built `eboot.elf` also contains the startup code and libc of
+  ps5-payload-sdk (GPL-3.0-or-later), so the binary as a whole is under the
+  GPL-3.0-or-later. Its source is this repository plus the pinned
+  dependencies.
