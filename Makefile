@@ -1,15 +1,19 @@
 # P5F: the PS5 app for peer-to-file (ps5-payload-sdk).
-#   scripts/fetch_deps.sh            # p2f-lib submodule + its sources, font, lwIP
 #   export PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
 #   make            -> P5F.zip       # unpack in /data/homebrew on the PS5
 #   make test                        # tests on this computer (no SDK needed)
 #   make deploy PS5_HOST=<ip>        # copy it to the PS5 over FTP
+#
+# make fetches the submodules it needs (deps.mk).
 #
 # The download client is p2f-lib, a git submodule in p2f-lib/. Its sources
 # (with mbedTLS and cJSON) are compiled here with the PS5 SDK. The library
 # has no console code: ps5/platform_ps5.c has the hooks it needs.
 
 VERSION     := 1.00
+
+.DEFAULT_GOAL := all
+include deps.mk
 
 BUILD       := build/ps5
 P2FLIB      := p2f-lib
@@ -58,8 +62,6 @@ $(OBJS) $(P2F_OBJS): | check
 
 check:
 	@test -x "$(PS5_CC)" || { echo "Set PS5_PAYLOAD_SDK to the ps5-payload-sdk folder"; exit 1; }
-	@test -d $(P2FLIB)/third_party/mbedtls -a -d third_party/lwip || \
-	  { echo "Sources are missing: run scripts/fetch_deps.sh"; exit 1; }
 
 # The version is on the screen: rebuild that file when it changes.
 $(BUILD)/src/app.o: Makefile

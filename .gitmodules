@@ -1,3 +1,15 @@
 [submodule "p2f-lib"]
 	path = p2f-lib
 	url = https://github.com/murilopereirame/p2f-lib.git
+[submodule "third_party/font8x8"]
+	path = third_party/font8x8
+	url = https://github.com/dhepper/font8x8.git
+	shallow = true
+[submodule "third_party/lwip"]
+	path = third_party/lwip
+	url = https://github.com/lwip-tcpip/lwip.git
+	shallow = true
+[submodule "third_party/wireguard-lwip"]
+	path = third_party/wireguard-lwip
+	url = https://github.com/smartalock/wireguard-lwip.git
+	shallow = true

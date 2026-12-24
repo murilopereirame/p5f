@@ -37,11 +37,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - name: Use another p2f-lib commit
         if: inputs.p2f_lib_ref != ''
         run: |
+          git submodule update --init p2f-lib
           git -C p2f-lib fetch --depth 1 origin "$REF"
           git -C p2f-lib checkout -q FETCH_HEAD
         env:
@@ -57,13 +56,10 @@ jobs:
           echo "$SDK_SHA256  $RUNNER_TEMP/sdk.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/sdk.zip" -d "$RUNNER_TEMP"
           echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
-      - name: Fetch dependencies
-        run: |
-          scripts/fetch_deps.sh
-          echo "P2F_LIB_BUILT=$(cat p2f-lib/VERSION) ($(git -C p2f-lib rev-parse --short HEAD))" >> "$GITHUB_ENV"
-
       - name: Build
-        run: make -j"$(nproc)"
+        run: |
+          make -j"$(nproc)"
+          echo "P2F_LIB_BUILT=$(cat p2f-lib/VERSION) ($(git -C p2f-lib rev-parse --short HEAD))" >> "$GITHUB_ENV"
 
       - name: Name the zip
         id: zip

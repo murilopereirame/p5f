@@ -18,13 +18,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Fetch dependencies
-        run: scripts/fetch_deps.sh
       - name: App and unit tests
         run: make test
 
@@ -33,8 +29,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: true
       - uses: actions/setup-go@v7
         with:
           go-version: "1.22"
@@ -46,7 +40,5 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-cryptography
-      - name: Fetch dependencies
-        run: scripts/fetch_deps.sh
       - name: WireGuard tests
         run: tests/wg/run.sh

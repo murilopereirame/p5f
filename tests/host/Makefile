@@ -1,5 +1,7 @@
 # The app (src/, wg/) for Linux with a scripted controller, for the tests.
 # Run from the repository root: make -f tests/host/Makefile
+.DEFAULT_GOAL := build/host-test/p5f
+include deps.mk
 include wg/wg.mk
 
 CC      ?= cc
@@ -24,6 +26,3 @@ $(OUT)/third_party/%.o: third_party/%.c
 $(OUT)/%.o: %.c $(wildcard src/*.h wg/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
-
-.PHONY: FORCE
-FORCE:
