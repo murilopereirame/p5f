@@ -1,6 +1,7 @@
 /*
  * Platform settings for wireguard-lwip (third_party/wireguard-lwip). This
- * replaces its sample header (scripts/fetch_deps.sh removes that one).
+ * replaces its sample header: wg.mk includes this one first, and both have
+ * the same include guard, so keep the guard name.
  * The functions are in wg/wg_platform.c.
  */
 #ifndef _WIREGUARD_PLATFORM_H_

@@ -21,8 +21,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Fetch dependencies
-        run: scripts/fetch_deps.sh
       - name: App and unit tests
         run: make test
 
@@ -42,7 +40,5 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-cryptography
-      - name: Fetch dependencies
-        run: scripts/fetch_deps.sh
       - name: WireGuard tests
         run: tests/wg/run.sh

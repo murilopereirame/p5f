@@ -100,10 +100,15 @@ The log is in `/data/p5f/p5f.log`.
 
 The app finds the server address in this order:
 
-1. An IP address in `url` needs no lookup.
+1. An IP address in `url` needs no lookup. An IPv6 address goes in brackets:
+   `http://[2001:db8::1]:8000`.
 2. If `dns` is set, the app asks only that DNS server.
 3. Else the PS5 system resolver.
 4. If that fails, the app asks the DNS servers in the PS5 network settings directly.
+
+The system resolver finds only IPv4 addresses. A host that has only an IPv6
+address is found by `dns` or step 4. IPv6 also needs a console network that
+has it.
 
 The result is kept for 5 minutes. If no step works, the error shows the reason
 for each step (for example `NXDOMAIN` or `no answer`).
@@ -141,7 +146,8 @@ PersistentKeepalive = 25          # optional
 - The screen header shows the tunnel: "WireGuard up: ... (last packet Ns
   ago)" or "WireGuard: connecting to ...".
 - Only addresses in `AllowedIPs` go into the tunnel; others use the normal
-  network. `AllowedIPs = 0.0.0.0/0` sends everything through it.
+  network. `AllowedIPs = 0.0.0.0/0` sends all IPv4 through it; a server
+  with only an IPv6 address is reached outside the tunnel.
 - With `DNS`, host names in `url` are looked up through the tunnel first,
   then the normal way.
 - One `[Peer]`, IPv4 only (IPv6 entries are skipped). `ListenPort` is optional.
@@ -177,9 +183,8 @@ Needs `clang-18` and `lld-18` (or newer), `zip`, and the
 ```sh
 git clone https://github.com/murilopereirame/p5f.git
 cd p5f
-scripts/fetch_deps.sh                       # p2f-lib, mbedTLS, cJSON, font8x8, lwIP, wireguard-lwip
 export PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
-make                                        # -> P5F.zip
+make                                        # fetches the submodules, then builds P5F.zip
 make deploy PS5_HOST=192.168.1.50           # copy it to the PS5 over FTP (port 2121)
 ```
 
@@ -188,17 +193,23 @@ make deploy PS5_HOST=192.168.1.50           # copy it to the PS5 over FTP (port 
 | `src/` | The app: screens, queue, retries. No console code; `os.h` is what it needs from the system. |
 | `ps5/` | The PS5 side: video out, controllers, notifications (`os_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
 | `wg/` | The WireGuard tunnel (the same code as in P2PS). |
-| `p2f-lib.ref` | The p2f-lib commit to build with. `scripts/fetch_deps.sh` checks it out in `p2f-lib/`. |
+| `p2f-lib/`, `third_party/` | The dependencies, as git submodules. `deps.mk` fetches them during the build. |
 | `tests/` | Tests that run on Linux. |
 
-### p2f-lib version
+### Dependencies
 
-To move to a new p2f-lib, put its commit id in `p2f-lib.ref` and run
-`scripts/fetch_deps.sh`. To only try one: `P2F_LIB_REF=<branch> scripts/fetch_deps.sh`.
+p2f-lib, font8x8, lwIP and wireguard-lwip are git submodules, each pinned to
+one commit. `make` fetches the ones that are missing, and the sources p2f-lib
+needs itself (mbedTLS, cJSON). It does not touch a submodule that is already
+there: after a `git pull` that moves one, run `git submodule update` (`make`
+prints a note if you forget).
 
-It is not a git submodule because this repository was made with SHA-256
-object ids, and git cannot have a SHA-1 repository (p2f-lib) as a submodule
-of a SHA-256 one.
+To move to a new p2f-lib version:
+
+```sh
+git -C p2f-lib fetch --tags && git -C p2f-lib checkout <tag or commit>
+git add p2f-lib && git commit -m "Use p2f-lib <version>"
+```
 
 ### Tests
 

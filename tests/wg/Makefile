@@ -1,5 +1,7 @@
 # Desktop build of the WireGuard tunnel + a download tool, for the tests.
 # Run from the repository root: make -f tests/wg/Makefile
+.DEFAULT_GOAL := all
+include deps.mk
 include wg/wg.mk
 
 CC      ?= cc
@@ -24,5 +26,4 @@ $(OUT)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-.PHONY: all FORCE
-FORCE:
+.PHONY: all
