@@ -175,9 +175,9 @@ Needs `clang-18` and `lld-18` (or newer), `zip`, and the
 [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) (tested with v0.50).
 
 ```sh
-git clone https://github.com/murilopereirame/p5f.git
+git clone --recurse-submodules https://github.com/murilopereirame/p5f.git
 cd p5f
-scripts/fetch_deps.sh                       # p2f-lib, mbedTLS, cJSON, font8x8, lwIP, wireguard-lwip
+scripts/fetch_deps.sh                       # submodule + mbedTLS, cJSON, font8x8, lwIP, wireguard-lwip
 export PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
 make                                        # -> P5F.zip
 make deploy PS5_HOST=192.168.1.50           # copy it to the PS5 over FTP (port 2121)
@@ -188,17 +188,17 @@ make deploy PS5_HOST=192.168.1.50           # copy it to the PS5 over FTP (port 
 | `src/` | The app: screens, queue, retries. No console code; `os.h` is what it needs from the system. |
 | `ps5/` | The PS5 side: video out, controllers, notifications (`os_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
 | `wg/` | The WireGuard tunnel (the same code as in P2PS). |
-| `p2f-lib.ref` | The p2f-lib commit to build with. `scripts/fetch_deps.sh` checks it out in `p2f-lib/`. |
+| `p2f-lib/` | p2f-lib as a git submodule. `make` compiles its sources with the PS5 SDK. |
 | `tests/` | Tests that run on Linux. |
 
 ### p2f-lib version
 
-To move to a new p2f-lib, put its commit id in `p2f-lib.ref` and run
-`scripts/fetch_deps.sh`. To only try one: `P2F_LIB_REF=<branch> scripts/fetch_deps.sh`.
+p2f-lib is a git submodule, pinned to one commit. To move to a new version:
 
-It is not a git submodule because this repository was made with SHA-256
-object ids, and git cannot have a SHA-1 repository (p2f-lib) as a submodule
-of a SHA-256 one.
+```sh
+git -C p2f-lib fetch --tags && git -C p2f-lib checkout <tag or commit>
+git add p2f-lib && git commit -m "Use p2f-lib <version>"
+```
 
 ### Tests
 

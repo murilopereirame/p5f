@@ -6,9 +6,6 @@
 #   - A build from main also updates the "latest" pre-release, so the newest
 #     zip is always at https://github.com/<owner>/<repo>/releases/tag/latest
 #   - A build for a release attaches the zip to that release.
-#
-# actions/checkout must be v7 or newer: older ones cannot check out this
-# repository (SHA-256 object ids).
 name: Build PS5 app
 
 on:
@@ -20,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       p2f_lib_ref:
-        description: "Build with this p2f-lib branch/tag/commit instead of the one in p2f-lib.ref (leave empty for the pinned one)"
+        description: "Build with this p2f-lib branch/tag/commit instead of the submodule's pinned commit (leave empty for the pinned one)"
         required: false
         default: ""
 
@@ -40,6 +37,15 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Use another p2f-lib commit
+        if: inputs.p2f_lib_ref != ''
+        run: |
+          git -C p2f-lib fetch --depth 1 origin "$REF"
+          git -C p2f-lib checkout -q FETCH_HEAD
+        env:
+          REF: ${{ inputs.p2f_lib_ref }}
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -55,8 +61,6 @@ jobs:
         run: |
           scripts/fetch_deps.sh
           echo "P2F_LIB_BUILT=$(cat p2f-lib/VERSION) ($(git -C p2f-lib rev-parse --short HEAD))" >> "$GITHUB_ENV"
-        env:
-          P2F_LIB_REF: ${{ inputs.p2f_lib_ref }}
 
       - name: Build
         run: make -j"$(nproc)"
