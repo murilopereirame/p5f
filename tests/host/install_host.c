@@ -45,6 +45,11 @@ int install_poll(int all_read, char *err, size_t errlen)
     return INSTALL_FAILED;
 }
 
+int64_t install_free_space(void)
+{
+    return 118ll << 30;
+}
+
 void install_cancel(void)
 {
     kill(pid, SIGTERM);

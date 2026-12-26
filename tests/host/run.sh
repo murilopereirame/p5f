@@ -186,6 +186,16 @@ check "the game goes before its update and DLC" [ "$(grep "^INSTALL " "$T/app.lo
 check "no package is saved" [ -z "$(find "$DL" -type f 2>/dev/null)" ]
 check "the queue is empty after the installs" [ ! -s "$DATA/queue.txt" ]
 
+# The app also reads the packages it shows (section 8). Let it do that now, so
+# that the faults below hit the install.
+app <<S
+wait 300
+press down
+press cross
+wait 2000
+quit
+S
+
 # 7b. The connection drops, and the server is away for a while.
 reset
 server CUT_AFTER=200000
@@ -312,7 +322,54 @@ check "it starts again with the app" installed "$PKGS/c-game.pkg" $GAME
 check "auto_install: X does not download" [ ! -e "$DL/c-game.pkg" ]
 sed -i '/auto_install/d' "$DATA/config.ini"
 
-# 8. No server: an error on the screen, no crash.
+# 8. Names, versions and covers. The app keeps what it read in covers/.
+reset
+rm -rf "$PKGS" "$T/root/part_0.pkg" "$DATA/covers"
+mkdir -p "$PKGS"
+node -e '
+const zlib = require("zlib"), n = 512, raw = Buffer.alloc(n * (n * 3 + 1), 200);
+for (let y = 0; y < n; y++) raw[y * (n * 3 + 1)] = 0;
+const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c >>> 1 ^ (c & 1 ? 0xedb88320 : 0); } return ~c >>> 0; };
+const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), l = Buffer.alloc(4), c = Buffer.alloc(4); l.writeUInt32BE(d.length); c.writeUInt32BE(crc(b)); return Buffer.concat([l, b, c]); };
+const head = Buffer.alloc(13); head.writeUInt32BE(n, 0); head.writeUInt32BE(n, 4); head[8] = 8; head[9] = 2;
+require("fs").writeFileSync(process.argv[1], Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
+' "$T/icon.png"
+make_pkg "$PKGS/a.pkg" 3000000 $PATCH patch "First Name" 01.04 "$T/icon.png"
+make_pkg "$PKGS/b.pkg" 3000000 $PS5 ps5 "Second Name" 01.002.000 "$T/icon.png"
+make_pkg "$PKGS/c.pkg" 3000000 $GAME game "Third Name" 01.00
+make_pkg "$PKGS/d.pkg" 3000000 $GAME game
+known() { grep -l "$1" "$DATA/covers/"* 2>/dev/null | head -1; }
+server X=1
+app <<S
+wait 300
+press down
+press cross
+wait 2500
+shot $SHOTS/details.ppm
+quit
+S
+check "read a PS4 package's name" [ -n "$(known "First Name")" ]
+check "read a PS5 package's name" [ -n "$(known "Second Name")" ]
+check "read a version" grep -q "1\.04" "$(known "First Name")"
+check "keep the cover" [ "$(stat -c %s "$(known "First Name")")" -gt 235200 ]
+check "a package without a cover" [ "$(stat -c %s "$(known "Third Name")")" -lt 10000 ]
+check "a package with a broken table" [ "$(ls "$DATA/covers" | wc -l)" = 4 ]
+
+# The server has to hash the files first.
+reset
+rm -rf "$DATA/covers"
+server PREPARE_MS=60000
+app <<S
+wait 300
+press down
+press cross
+wait 2500
+shot $SHOTS/details-preparing.ppm
+quit
+S
+check "no details while the server prepares" [ -z "$(ls "$DATA/covers")" ]
+
+# 9. No server: an error on the screen, no crash.
 kill $SRV; wait $SRV 2>/dev/null; SRV=
 app <<S
 wait 500
