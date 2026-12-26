@@ -7,6 +7,8 @@ has the same features. The download client is
 [p2f-lib](https://github.com/murilopereirame/p2f-lib).
 
 - Browse the server and queue files or whole folders.
+- Install a `.pkg` [while it downloads](#install-while-downloading), without
+  saving it first.
 - A queue with pause, resume, cancel and reorder. It survives a restart.
 - Resumable downloads, decrypted on the console (AES-256-CTR) and checked
   with SHA-256.
@@ -36,7 +38,8 @@ running, and a way to copy files to it (for example FTP).
    ```
    `url` can also be plain HTTP with a port (`http://10.0.0.1:8000`).
    Optional keys: `ca` ([HTTPS](#https)), `dns` ([host names](#host-names-dns)),
-   `wireguard` ([WireGuard](#wireguard)) and `retry_expire` ([retries](#retries)).
+   `wireguard` ([WireGuard](#wireguard)), `retry_expire` ([retries](#retries)) and
+   `auto_install` ([installs](#install-while-downloading)).
    A comment needs its own line, starting with `#`.
    Make the token on the server with `node src/server/cli.ts add-token <user> <name>`.
 5. Start the app again. To end it, close it from the PS5's own menu.
@@ -64,6 +67,7 @@ File list:
 | O | Go to the parent folder. |
 | Square | Pause the current download (the bytes stay on disk). |
 | Options | Refresh the list. |
+| R2 | [Install](#install-while-downloading) the `.pkg` under the cursor while it downloads, or every `.pkg` in the folder under the cursor. |
 | R1 | Show the queue. |
 
 Queue (every item, in order, with its state: waiting, downloading, paused,
@@ -83,6 +87,30 @@ The app retries a failed download and resumes each time (see "Retries" below).
 The unfinished queue is kept in `/data/p5f/queue.txt`, so paused and waiting
 items are still there when you start the app again.
 The log is in `/data/p5f/p5f.log`.
+
+### Install while downloading
+
+R2 on a `.pkg` installs it straight from the server: the PS5's own installer
+reads the package from the app while the app downloads, checks and decrypts
+it. The `.pkg` is never saved, so only the installed game takes space.
+
+- R2 on a folder queues every `.pkg` in it and its subfolders. Updates and
+  DLC let the other packages in the queue go first, so that their game is
+  there before them.
+- With `auto_install = 1` in `config.ini`, X on a `.pkg` does the same. X on
+  other files, and Triangle on a folder, still download.
+- Only whole packages work (PS4 and PS5 packages). Merge a split package (`_0.pkg`,
+  `_1.pkg`, ...) first. Game folders and disk images cannot be installed
+  this way; download them.
+- **Keep the app open and in front until it says "Installed".** The installer
+  gets its data from the app.
+- A dropped connection is retried while the installer waits. An install
+  cannot be paused, and one that was interrupted (the app was closed, the
+  PS5 went to rest mode) starts again from the beginning.
+- Every piece is checked before the installer gets it (SHA-1 of the encrypted
+  piece, from the server's torrent).
+- The server must be a version that sends piece hashes (any with download
+  repair).
 
 ### HTTPS
 
@@ -191,7 +219,7 @@ make deploy PS5_HOST=192.168.1.50           # copy it to the PS5 over FTP (port 
 | Path | Contents |
 |---|---|
 | `src/` | The app: screens, queue, retries. No console code; `os.h` is what it needs from the system. |
-| `ps5/` | The PS5 side: video out, controllers, notifications (`os_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
+| `ps5/` | The PS5 side: video out, controllers, notifications (`os_ps5.c`), the package installer (`install_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
 | `wg/` | The WireGuard tunnel (the same code as in P2PS). |
 | `p2f-lib/`, `third_party/` | The dependencies, as git submodules. `deps.mk` fetches them during the build. |
 | `tests/` | Tests that run on Linux. |
@@ -215,7 +243,7 @@ git add p2f-lib && git commit -m "Use p2f-lib <version>"
 
 `make test` builds the whole app for Linux and drives it with scripted button
 presses against p2f-lib's mock server: first start, file and folder
-downloads, pause, restart and resume, a dropped connection, cancel, and no
+downloads, streamed installs (with a stand-in for the console's installer), pause, restart and resume, a dropped connection, cancel, and no
 server. It also tests the retry counter and the pixel order. Needs Node 20+.
 
 `tests/wg/run.sh` tests the tunnel against

@@ -30,15 +30,15 @@ P2F_INC     := -I$(P2FLIB)/include -I$(P2FLIB)/src \
 P2F_DEFS    := -DMBEDTLS_CONFIG_FILE='"p2f_mbedtls_config.h"' \
                -DP2F_VERSION='"$(shell cat $(P2FLIB)/VERSION 2>/dev/null)"'
 
-APP_SRC     := src/app.c src/gfx.c src/retry.c \
-               ps5/os_ps5.c ps5/tile.c ps5/platform_ps5.c
+APP_SRC     := src/app.c src/gfx.c src/pkg.c src/retry.c src/stream.c \
+               ps5/install_ps5.c ps5/os_ps5.c ps5/tile.c ps5/platform_ps5.c
 OBJS        := $(patsubst %.c,$(BUILD)/%.o,$(APP_SRC) $(WG_SRC))
 P2F_OBJS    := $(patsubst %.c,$(BUILD)/%.o,$(P2F_SRC))
 
 PS5_CC      := $(PS5_PAYLOAD_SDK)/bin/prospero-clang
 CFLAGS      := -O2 -MMD -MP
 APP_CFLAGS  := $(CFLAGS) -Wall -Isrc -Ips5 -I$(P2FLIB)/include -I$(FONT) $(WG_INC) \
-               -DP5F_VERSION='"$(VERSION)"'
+               -DP5F_VERSION='"$(VERSION)"' -DSTREAM_MEMORY=268435456
 P2F_CFLAGS  := $(CFLAGS) $(P2F_INC) $(P2F_DEFS)
 LIBS        := -lSceVideoOut -lScePad -lSceUserService -lSceSystemService \
                -lSceNet -lSceNetCtl

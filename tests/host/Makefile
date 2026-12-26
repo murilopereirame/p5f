@@ -10,8 +10,10 @@ LIBP2F  := p2f-lib/build/host/libp2f.a
 APP_DIR := $(CURDIR)/$(OUT)/data
 CFLAGS  := -O2 -g -Wall -Wno-unused-parameter -Wno-format-truncation -pthread \
            -Isrc -Ithird_party/font8x8 $(WG_INC) -Ip2f-lib/include \
-           -DAPP_DIR='"$(APP_DIR)"' -DP5F_VERSION='"test"'
-OBJS    := $(patsubst %.c,$(OUT)/%.o,$(WG_SRC) src/app.c src/gfx.c src/retry.c tests/host/os_host.c)
+           -DAPP_DIR='"$(APP_DIR)"' -DP5F_VERSION='"test"' \
+           -DSTREAM_MEMORY=8000000
+OBJS    := $(patsubst %.c,$(OUT)/%.o,$(WG_SRC) src/app.c src/gfx.c src/pkg.c src/retry.c src/stream.c \
+               tests/host/os_host.c tests/host/install_host.c)
 
 $(OUT)/p5f: $(OBJS) $(LIBP2F)
 	$(CC) -pthread -o $@ $^
