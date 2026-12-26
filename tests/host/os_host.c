@@ -37,6 +37,8 @@ int os_init(void)
     return 0;
 }
 
+void os_background_init(void) {}
+
 uint64_t os_now_us(void)
 {
     struct timespec ts;
@@ -50,7 +52,11 @@ void os_sleep_us(unsigned us)
     nanosleep(&ts, NULL);
 }
 
-void os_notify(const char *msg) { printf("NOTIFY %s\n", msg); }
+void os_notify(const char *msg)
+{
+    printf("NOTIFY %s\n", msg);
+    fflush(stdout);
+}
 void os_keep_awake(void) {}
 
 static int log_has(const char *text)

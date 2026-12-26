@@ -10,14 +10,16 @@ has the same features. The download client is
 - Install a `.pkg` [while it downloads](#install-while-downloading), without
   saving it first.
 - A queue with pause, resume, cancel and reorder. It survives a restart.
+- Downloads and installs [go on in the background](#in-the-background) while
+  you play or when the app is closed.
 - Resumable downloads, decrypted on the console (AES-256-CTR) and checked
   with SHA-256.
 - HTTP or HTTPS (TLS 1.2, with certificate check).
 - An optional [WireGuard](#wireguard) tunnel to reach a server that is only
   on your VPN.
 
-**Status:** the app logic is tested on Linux. The PS5 build has not been
-tried on a real console yet.
+**Status:** the app runs on a PS5 with firmware 14.23. The background part is
+tested on Linux and has not been tried on a console yet.
 
 ## Install
 
@@ -110,15 +112,38 @@ it. The `.pkg` is never saved, so only the installed game takes space.
 - Only whole packages work (PS4 and PS5 packages). Merge a split package (`_0.pkg`,
   `_1.pkg`, ...) first. Game folders and disk images cannot be installed
   this way; download them.
-- **Keep the app open and in front until it says "Installed".** The installer
-  gets its data from the app.
+- The installer gets its data from the
+  [background part](#in-the-background), so you can close the app or play.
 - A dropped connection is retried while the installer waits. An install
-  cannot be paused, and one that was interrupted (the app was closed, the
-  PS5 went to rest mode) starts again from the beginning.
+  cannot be paused, and one that was interrupted (the PS5 was
+  turned off or went to rest mode) starts again from the beginning.
 - Every piece is checked before the installer gets it (SHA-1 of the encrypted
   piece, from the server's torrent).
 - The server must be a version that sends piece hashes (any with download
   repair).
+
+### In the background
+
+P5F is two programs. The app is the screen. The background part
+(`p5f-background.elf`) is a payload without a screen: it has the queue, the
+downloads, the installs and the WireGuard tunnel. It goes on when you start a
+game or close the app, and tells you with a notification when something is
+done.
+
+- You do not have to start it. The app has it inside, and starts it through
+  the payload loader on port 9021 (elfldr), or else through the Homebrew
+  Launcher. After an update or a change of `config.ini`, starting the app
+  again replaces it, once a running install is done.
+- **To continue the queue when the PS5 starts,** without opening the app, add
+  `/data/p5f/p5f-background.elf` to your autoloader. The app puts that file
+  there and keeps it up to date.
+- If neither loader answers, the app does the work itself, and says so: keep
+  it open then.
+- Rest mode stops everything. A download goes on after waking up; an install
+  starts again.
+- To stop the work, pause or cancel the items in the queue.
+- It only listens on the console itself (127.0.0.1, port 18790), and only
+  answers programs that can read `/data/p5f/background.key`.
 
 ### HTTPS
 
@@ -194,7 +219,6 @@ PersistentKeepalive = 25          # optional
 
 ### Notes
 
-- Keep the app in the foreground. The PS5 suspends or closes it otherwise.
 - A USB drive is at `/mnt/usb0`. FAT32 cannot keep files larger than 4 GB. Use exFAT.
 - The font (Figtree) has Latin characters. Others, such as Japanese, show as `?`.
 - If the screen cannot be opened, a notification shows the call that failed.
@@ -225,14 +249,14 @@ in the SDK's source); the builds on GitHub do this.
 git clone https://github.com/murilopereirame/p5f.git
 cd p5f
 export PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
-make                                        # fetches the submodules, then builds P5F.zip
+make                                        # fetches the submodules, then builds P5F.zip and p5f-background.elf
 make deploy PS5_HOST=192.168.1.50           # copy it to the PS5 over FTP (port 2121)
 ```
 
 | Path | Contents |
 |---|---|
-| `src/` | The app: screens, queue, retries. No console code; `os.h` is what it needs from the system. `gfx.c` draws, `meta.c` reads names and covers from packages on the server. |
-| `ps5/` | The PS5 side: video out, controllers, notifications (`os_ps5.c`), the package installer (`install_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
+| `src/` | No console code; `os.h` is what it needs from the system. The app: `app.c` (screens), `gfx.c` (drawing), `meta.c` (names and covers of packages on the server). The background part: `background.c`. The queue and its work are in `engine.c`; the app reaches them through `backend.c`, over the messages of `ipc.h`. `launch.c` starts the background part. |
+| `ps5/` | The PS5 side: video out and controllers (`os_ps5.c`), notifications (`system_ps5.c`), the package installer (`install_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
 | `wg/` | The WireGuard tunnel (the same code as in P2PS). |
 | `p2f-lib/`, `third_party/` | The dependencies, as git submodules (`third_party/stb/` is a plain copy). `deps.mk` fetches them during the build. |
 | `assets/` | The icon and the fonts. |
@@ -259,7 +283,8 @@ git add p2f-lib && git commit -m "Use p2f-lib <version>"
 presses against p2f-lib's mock server: first start, file and folder
 downloads, streamed installs (with a stand-in for the console's installer),
 names and covers, pause, restart and resume, a dropped connection, cancel, and no
-server. It also tests the retry counter and the pixel order. Needs Node 20+.
+server. It also tests the background part as a program of its own, with a stand-in
+for the payload loader, the retry counter and the pixel order. Needs Node 20+.
 
 `tests/wg/run.sh` tests the tunnel against
 [wireguard-go](https://git.zx2c4.com/wireguard-go). Needs Go, Node 20+ and

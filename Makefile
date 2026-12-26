@@ -1,6 +1,7 @@
 # P5F: the PS5 app for peer-to-file (ps5-payload-sdk).
 #   export PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
 #   make            -> P5F.zip       # unpack in /data/homebrew on the PS5
+#                      p5f-background.elf  # its background part, for an autoloader
 #   make test                        # tests on this computer (no SDK needed)
 #   make deploy PS5_HOST=<ip>        # copy it to the PS5 over FTP
 #
@@ -19,6 +20,7 @@ BUILD       := build/ps5
 P2FLIB      := p2f-lib
 CJSON       := $(P2FLIB)/third_party/cJSON
 APPDIR      := $(BUILD)/P5F
+BACKGROUND  := $(BUILD)/p5f-background.elf
 
 include wg/wg.mk
 
@@ -30,20 +32,27 @@ P2F_INC     := -I$(P2FLIB)/include -I$(P2FLIB)/src \
 P2F_DEFS    := -DMBEDTLS_CONFIG_FILE='"p2f_mbedtls_config.h"' \
                -DP2F_VERSION='"$(shell cat $(P2FLIB)/VERSION 2>/dev/null)"'
 
-APP_SRC     := src/app.c src/fonts.c src/gfx.c src/meta.c src/pkg.c src/retry.c src/stream.c \
-               ps5/install_ps5.c ps5/os_ps5.c ps5/tile.c ps5/platform_ps5.c
-OBJS        := $(patsubst %.c,$(BUILD)/%.o,$(APP_SRC) $(WG_SRC))
+# In both programs: the app and its background part.
+BOTH_SRC    := src/config.c src/engine.c src/ipc.c src/pkg.c src/retry.c src/stream.c \
+               ps5/install_ps5.c ps5/platform_ps5.c ps5/system_ps5.c $(WG_SRC)
+APP_SRC     := src/app.c src/backend.c src/fonts.c src/gfx.c src/launch.c src/meta.c \
+               ps5/os_ps5.c ps5/tile.c
+BOTH_OBJS   := $(patsubst %.c,$(BUILD)/%.o,$(BOTH_SRC))
+APP_OBJS    := $(patsubst %.c,$(BUILD)/%.o,$(APP_SRC))
+BG_OBJS     := $(BUILD)/src/background.o
+OBJS        := $(BOTH_OBJS) $(APP_OBJS) $(BG_OBJS)
 P2F_OBJS    := $(patsubst %.c,$(BUILD)/%.o,$(P2F_SRC))
 
 PS5_CC      := $(PS5_PAYLOAD_SDK)/bin/prospero-clang
 CFLAGS      := -O2 -MMD -MP
 APP_CFLAGS  := $(CFLAGS) -Wall -Isrc -Ips5 -I$(P2FLIB)/include -I$(CJSON) -isystem third_party/stb $(WG_INC) \
-               -DP5F_VERSION='"$(VERSION)"' -DSTREAM_MEMORY=268435456
+               -DP5F_VERSION='"$(VERSION)"' -DSTREAM_MEMORY=268435456 \
+               -DBUILD_ID_H='"$(CURDIR)/$(BUILD)/build-id.h"' -DBACKGROUND_ELF='"$(BACKGROUND)"'
 P2F_CFLAGS  := $(CFLAGS) $(P2F_INC) $(P2F_DEFS)
-LIBS        := -lSceVideoOut -lScePad -lSceUserService -lSceSystemService \
-               -lSceNet -lSceNetCtl
+BG_LIBS     := -lSceUserService -lSceSystemService -lSceNet -lSceNetCtl
+LIBS        := -lSceVideoOut -lScePad $(BG_LIBS)
 
-all: P5F.zip
+all: P5F.zip p5f-background.elf
 
 # /data/homebrew/P5F/ as the Homebrew Launcher (websrv) wants it.
 P5F.zip: $(APPDIR)/eboot.elf $(APPDIR)/sce_sys/icon0.png
@@ -54,7 +63,16 @@ $(APPDIR)/sce_sys/icon0.png: assets/icon0.png
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-$(APPDIR)/eboot.elf: $(OBJS) $(P2F_OBJS)
+# The app carries the background part inside it and starts it. The file on its
+# own is for an autoloader.
+p5f-background.elf: $(BACKGROUND)
+	cp $< $@
+
+$(BACKGROUND): $(BG_OBJS) $(BOTH_OBJS) $(P2F_OBJS)
+	@mkdir -p $(dir $@)
+	$(PS5_CC) -o $@ $^ $(BG_LIBS)
+
+$(APPDIR)/eboot.elf: $(APP_OBJS) $(BOTH_OBJS) $(P2F_OBJS)
 	@mkdir -p $(dir $@)
 	$(PS5_CC) -o $@ $^ $(LIBS)
 
@@ -66,8 +84,18 @@ check:
 # The font files are part of the program.
 $(BUILD)/src/fonts.o: $(wildcard assets/fonts/*.ttf)
 
-# The version is on the screen: rebuild that file when it changes.
-$(BUILD)/src/app.o: Makefile
+$(BUILD)/src/launch.o: $(BACKGROUND)
+
+# The version is on the screen and in the log: rebuild when it changes.
+$(BUILD)/src/app.o $(BUILD)/src/background.o: Makefile
+
+# A background part from another build is replaced when the app starts. They
+# know each other by this checksum of the source.
+BUILD_ID    := $(VERSION)-$(shell (cat Makefile $(sort $(wildcard src/*.[ch] ps5/*.[ch] wg/*.[ch])); git -C $(P2FLIB) rev-parse HEAD) 2>/dev/null | cksum | cut -d' ' -f1)
+$(BUILD)/src/ipc.o: $(BUILD)/build-id.h
+$(BUILD)/build-id.h: FORCE
+	@mkdir -p $(dir $@)
+	@grep -qs '"$(BUILD_ID)"' $@ || echo '#define BUILD_ID "$(BUILD_ID)"' > $@
 
 $(BUILD)/$(P2FLIB)/third_party/%.o: $(P2FLIB)/third_party/%.c
 	@mkdir -p $(dir $@)
@@ -98,8 +126,9 @@ test:
 	$(MAKE) -C tests/retry
 	$(MAKE) -C tests/tile
 	tests/host/run.sh
+	tests/host/background.sh
 
 clean:
-	rm -rf build P5F.zip
+	rm -rf build P5F.zip p5f-background.elf
 
 .PHONY: all check deploy test clean
