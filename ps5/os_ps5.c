@@ -1,5 +1,6 @@
 /*
- * The app's system interface (src/os.h) on the PS5.
+ * The app's system interface (src/os.h) on the PS5: the screen and the
+ * controllers. The rest is in system_ps5.c.
  *
  * The SDK has no headers for the Sony libraries, so the functions used here
  * are declared by hand. The signatures and structs follow the PS5 port of
@@ -26,12 +27,6 @@ int sceKernelWaitEqueue(struct kevent *eq, struct kevent *ev, int num, int *out,
                         unsigned *timeout_us);
 int sceKernelUsleep(unsigned microseconds);
 uint64_t sceKernelGetProcessTime(void);  /* microseconds since start */
-
-typedef struct {
-    char unknown[45];
-    char message[3075];
-} notify_request;
-int sceKernelSendNotificationRequest(int device, notify_request *req, size_t size, int blocking);
 
 /* ---- libSceVideoOut ------------------------------------------------------ */
 
@@ -86,7 +81,6 @@ int scePadClose(int handle);
 int sceUserServiceInitialize(void *param);
 int sceUserServiceGetLoginUserIdList(int users[MAX_USERS]);
 int sceSystemServiceHideSplashScreen(void);
-int sceSystemServicePowerTick(void);
 
 /* ---- Screen -------------------------------------------------------------- */
 
@@ -223,27 +217,4 @@ int os_init(void)
     if ((rc = scePadInit()) != 0)
         printf("scePadInit: 0x%08x\n", (unsigned)rc);
     return 0;
-}
-
-uint64_t os_now_us(void)
-{
-    return sceKernelGetProcessTime();
-}
-
-void os_sleep_us(unsigned us)
-{
-    sceKernelUsleep(us);
-}
-
-void os_notify(const char *msg)
-{
-    notify_request req;
-    memset(&req, 0, sizeof(req));
-    snprintf(req.message, sizeof(req.message), "%s", msg);
-    sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
-}
-
-void os_keep_awake(void)
-{
-    sceSystemServicePowerTick();
 }

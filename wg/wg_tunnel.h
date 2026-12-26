@@ -20,6 +20,10 @@ int wg_tunnel_start(const char *conf_path, char *err, size_t errlen);
 /* The hooks for p2f_client_set_net(), or NULL if the tunnel is not running. */
 const p2f_net *wg_tunnel_net(void);
 
+/* Tell the other end of a connection made with these hooks that nothing more
+ * will be sent. It still has to be closed. */
+void wg_tunnel_finish(int handle);
+
 /* A one-line status for the screen. Returns 1 while a session with the
  * peer is up, 0 while it is connecting, -1 when the tunnel is off. */
 int wg_tunnel_status(char *out, size_t n);
