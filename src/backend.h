@@ -16,6 +16,10 @@ const char *backend_start(void);
 /* 1: the background part works; 0: the app itself. */
 int backend_in_background(void);
 
+/* For the sign on the screen. web gets a line on how to reach the web page. */
+enum { BACKEND_RUNS, BACKEND_SILENT, BACKEND_NONE };
+int backend_health(char *web, size_t n);
+
 /* What there is to show; at most a fraction of a second old. */
 void backend_get(q_state *out);
 

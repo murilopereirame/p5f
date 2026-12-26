@@ -16,7 +16,8 @@
 char cfg_url[512], cfg_token[256], cfg_dest[512] = APP_DIR "/downloads";
 char cfg_ca[512], cfg_dns[64], cfg_wg[512];
 char cfg_stamp[17];
-int cfg_auto_install;
+int cfg_auto_install, cfg_web_port = WEB_PORT;
+char cfg_web_password[64];
 uint64_t cfg_retry_expire = RETRY_EXPIRE_DEFAULT;
 
 void trim(char *s)
@@ -75,7 +76,11 @@ int load_config(void)
                   "# retry_expire = 600\n"
                   "# X on a .pkg file installs it while it downloads (no .pkg is\n"
                   "# saved). Without this, use R2 for that:\n"
-                  "# auto_install = 1\n", f);
+                  "# auto_install = 1\n"
+                  "# The web page to manage P5F from a phone or PC. Its address and\n"
+                  "# code are on the P5F screen (web_port = 0 turns it off):\n"
+                  "# web_port = 8790\n"
+                  "# web_password = your own instead of the code\n", f);
             fclose(f);
         }
         return -1;
@@ -102,6 +107,10 @@ int load_config(void)
             snprintf(cfg_wg, sizeof(cfg_wg), "%s", eq + 1);
         else if (strcasecmp(line, "auto_install") == 0)
             cfg_auto_install = atoi(eq + 1) != 0;
+        else if (strcasecmp(line, "web_port") == 0 && eq[1])
+            cfg_web_port = atoi(eq + 1);
+        else if (strcasecmp(line, "web_password") == 0)
+            snprintf(cfg_web_password, sizeof(cfg_web_password), "%s", eq + 1);
         else if (strcasecmp(line, "retry_expire") == 0 && eq[1]) {
             char *end;
             long v = strtol(eq + 1, &end, 10);

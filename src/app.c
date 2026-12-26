@@ -795,7 +795,7 @@ static void draw_strip(void)
 
 static void draw_header(void)
 {
-    char buf[200], a[32];
+    char buf[256], a[32];
     int x = LIST_X, r;
 
     draw_logo(x, 60, 52);
@@ -825,9 +825,21 @@ static void draw_header(void)
         snprintf(buf, sizeof(buf), "%s free", a);
         r -= gfx_text_right(r, 70, 26, GFX_MEDIUM, C_DIM, buf, 0) + 36;
     }
+    {   /* The backend: a dot and its state; below it the way to its web page. */
+        static const struct { const char *text; uint32_t c; } signs[] = {
+            { "Backend running", C_OK }, { "Backend not answering", C_WARN },
+            { "No backend, keep " APP_NAME " open", C_WARN },
+        };
+        int s = backend_health(buf, sizeof(buf));
+        int w = gfx_text_right(r, 70, 26, GFX_MEDIUM, signs[s].c, signs[s].text, 0);
+        gfx_round(r - w - 26, 78, 14, 14, 7, signs[s].c);
+        r = RIGHT;
+        if (buf[0])
+            r -= gfx_text_right(r, 113, 23, GFX_MEDIUM, C_DIM, buf, 0) + 36;
+    }
     if (cfg_wg[0]) {
         int up = backend_wg_status(buf, sizeof(buf));
-        gfx_text_right(r, 70, 26, GFX_MEDIUM, up == 1 ? C_OK : C_WARN, buf, r - x - 40);
+        gfx_text_right(r, 113, 23, GFX_MEDIUM, up == 1 ? C_OK : C_WARN, buf, r - x - 40);
     }
 }
 

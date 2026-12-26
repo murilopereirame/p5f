@@ -12,6 +12,7 @@ has the same features. The download client is
 - A queue with pause, resume, cancel and reorder. It survives a restart.
 - Downloads and installs [go on in the background](#in-the-background) while
   you play or when the app is closed.
+- A [web page](#from-a-browser) to manage it from a phone or PC.
 - Resumable downloads, decrypted on the console (AES-256-CTR) and checked
   with SHA-256.
 - HTTP or HTTPS (TLS 1.2, with certificate check).
@@ -40,8 +41,9 @@ running, and a way to copy files to it (for example FTP).
    ```
    `url` can also be plain HTTP with a port (`http://10.0.0.1:8000`).
    Optional keys: `ca` ([HTTPS](#https)), `dns` ([host names](#host-names-dns)),
-   `wireguard` ([WireGuard](#wireguard)), `retry_expire` ([retries](#retries)) and
-   `auto_install` ([installs](#install-while-downloading)).
+   `wireguard` ([WireGuard](#wireguard)), `retry_expire` ([retries](#retries)),
+   `auto_install` ([installs](#install-while-downloading)), `web_port` and
+   `web_password` ([web page](#from-a-browser)).
    A comment needs its own line, starting with `#`.
    Make the token on the server with `node src/server/cli.ts add-token <user> <name>`.
 5. Start the app again. To end it, close it from the PS5's own menu.
@@ -142,8 +144,31 @@ done.
 - Rest mode stops everything. A download goes on after waking up; an install
   starts again.
 - To stop the work, pause or cancel the items in the queue.
-- It only listens on the console itself (127.0.0.1, port 18790), and only
-  answers programs that can read `/data/p5f/background.key`.
+- The top of the P5F screen says if it works: "Backend running", "Backend not
+  answering", or "No backend, keep P5F open".
+- The app talks to it on 127.0.0.1, port 18790. It only answers programs that
+  can read `/data/p5f/background.key`.
+
+### From a browser
+
+The background part has a web page: the queue with its progress and all its
+buttons, and the files on the server to download or install. It works while
+you play, from any phone or PC in the same network.
+
+1. Open the address at the top of the P5F screen, for example
+   `http://192.168.1.20:8790`.
+2. Enter the code beside it. The browser stays logged in.
+
+| Key in `config.ini` | |
+|---|---|
+| `web_password` | Your own password instead of the code. The screen does not show it. Changing it logs every browser out. |
+| `web_port` | Another port. `0` turns the page off. |
+
+- The page is plain HTTP: others in your network could read along. Do not
+  forward the port to the internet.
+- After 5 wrong codes nobody can log in for 30 seconds, then longer.
+- To get a new code and log every browser out, delete `/data/p5f/web.login`
+  and start the background part again (restart the PS5).
 
 ### HTTPS
 
@@ -255,7 +280,7 @@ make deploy PS5_HOST=192.168.1.50           # copy it to the PS5 over FTP (port 
 
 | Path | Contents |
 |---|---|
-| `src/` | No console code; `os.h` is what it needs from the system. The app: `app.c` (screens), `gfx.c` (drawing), `meta.c` (names and covers of packages on the server). The background part: `background.c`. The queue and its work are in `engine.c`; the app reaches them through `backend.c`, over the messages of `ipc.h`. `launch.c` starts the background part. |
+| `src/` | No console code; `os.h` is what it needs from the system. The app: `app.c` (screens), `gfx.c` (drawing), `meta.c` (names and covers of packages on the server). The background part: `background.c`, and `web.c` for its web page (`assets/web/`). The queue and its work are in `engine.c`; the app reaches them through `backend.c`, over the messages of `ipc.h`. `launch.c` starts the background part. |
 | `ps5/` | The PS5 side: video out and controllers (`os_ps5.c`), notifications (`system_ps5.c`), the package installer (`install_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
 | `wg/` | The WireGuard tunnel (the same code as in P2PS). |
 | `p2f-lib/`, `third_party/` | The dependencies, as git submodules (`third_party/stb/` is a plain copy). `deps.mk` fetches them during the build. |

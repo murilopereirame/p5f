@@ -4,7 +4,6 @@
  * closed. The app starts it (launch.c) and shows what it does (backend.c).
  */
 #include <errno.h>
-#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -12,40 +11,24 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
 #include <unistd.h>
 
+#include "commands.h"
 #include "engine.h"
 #include "ipc.h"
+#include "listener.h"
 #include "os.h"
 #include "p2f_platform.h"
+#include "web.h"
 #include "wg_tunnel.h"
 
 #define MAX_CONNECTIONS 32
-#define THREAD_STACK    (256 * 1024)
-#define PROBE_S         5   /* see check_listener */
+#define PROBE_S         5   /* see listener_check */
 
 static char key[33];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static int connections;
 static int starting = 1;
 static char problem[512];        /* why it cannot work */
-static volatile int reopen;      /* the listening socket is dead */
-
-static int start_thread(void *(*fn)(void *), void *arg, pthread_t *th)
-{
-    pthread_attr_t attr;
-    pthread_t t;
-    int rc;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, THREAD_STACK);
-    rc = pthread_create(th ? th : &t, &attr, fn, arg);
-    pthread_attr_destroy(&attr);
-    if (rc == 0 && !th)
-        pthread_detach(t);
-    return rc;
-}
 
 /* ---- Answers ------------------------------------------------------------ */
 
@@ -57,52 +40,6 @@ static void hello(cJSON *out)
     cJSON_AddNumberToObject(out, "starting", starting);
     cJSON_AddStringToObject(out, "error", problem);
     pthread_mutex_unlock(&lock);
-}
-
-static void state(cJSON *out)
-{
-    q_state *s = malloc(sizeof(*s));
-    char wg[256];
-    cJSON *list;
-    int i;
-
-    if (!s)
-        return;
-    engine_get(s);
-    cJSON_AddNumberToObject(out, "active", s->active);
-    cJSON_AddNumberToObject(out, "id", s->id);
-    cJSON_AddNumberToObject(out, "install", s->install);
-    cJSON_AddNumberToObject(out, "retries", s->retries);
-    cJSON_AddNumberToObject(out, "expires_in", (double)s->expires_in);
-    cJSON_AddNumberToObject(out, "files_done", s->prog.files_done);
-    cJSON_AddNumberToObject(out, "files_total", s->prog.files_total);
-    cJSON_AddNumberToObject(out, "bytes_done", (double)s->prog.bytes_done);
-    cJSON_AddNumberToObject(out, "bytes_total", (double)s->prog.bytes_total);
-    cJSON_AddNumberToObject(out, "preparing", s->prog.preparing);
-    cJSON_AddNumberToObject(out, "prepare_done", (double)s->prog.prepare_done);
-    cJSON_AddNumberToObject(out, "prepare_total", (double)s->prog.prepare_total);
-    cJSON_AddStringToObject(out, "name", s->name);
-    cJSON_AddStringToObject(out, "status", s->status);
-    cJSON_AddNumberToObject(out, "status_kind", s->status_kind);
-    list = cJSON_AddArrayToObject(out, "items");
-    for (i = 0; i < s->n; i++) {
-        const q_item *q = &s->items[i];
-        cJSON *o = cJSON_CreateObject();
-        cJSON_AddNumberToObject(o, "id", q->id);
-        cJSON_AddNumberToObject(o, "state", q->state);
-        cJSON_AddNumberToObject(o, "install", q->install);
-        cJSON_AddNumberToObject(o, "size", (double)q->size);
-        cJSON_AddNumberToObject(o, "done", (double)q->done);
-        cJSON_AddNumberToObject(o, "total", (double)q->total);
-        cJSON_AddStringToObject(o, "remote", q->remote);
-        cJSON_AddStringToObject(o, "note", q->note);
-        cJSON_AddItemToArray(list, o);
-    }
-    free(s);
-    if (cfg_wg[0]) {
-        cJSON_AddNumberToObject(out, "wg_up", wg_tunnel_status(wg, sizeof(wg)));
-        cJSON_AddStringToObject(out, "wg", wg);
-    }
 }
 
 static void add_addr(cJSON *out, const p2f_addr *a)
@@ -220,30 +157,14 @@ static void tunnel(int fd, const cJSON *msg)
 
 static void answer(const char *cmd, const cJSON *msg, cJSON *out)
 {
-    int id = (int)ipc_num(msg, "id");
     if (strcmp(cmd, "hello") == 0)
         hello(out);
     else if (strcmp(cmd, "state") == 0)
-        state(out);
-    else if (strcmp(cmd, "push") == 0)
-        cJSON_AddNumberToObject(out, "ok", engine_push(ipc_str(msg, "remote"),
-                                (int64_t)ipc_num(msg, "size"), ipc_num(msg, "install") != 0));
-    else if (strcmp(cmd, "toggle") == 0)
-        engine_toggle(id);
-    else if (strcmp(cmd, "cancel") == 0)
-        engine_cancel(id);
-    else if (strcmp(cmd, "next") == 0)
-        engine_make_next(id);
-    else if (strcmp(cmd, "shift") == 0)
-        cJSON_AddNumberToObject(out, "index", engine_shift(id, ipc_num(msg, "dir") < 0 ? -1 : 1));
-    else if (strcmp(cmd, "clear") == 0)
-        engine_clear_done();
-    else if (strcmp(cmd, "pause") == 0)
-        engine_pause_active();
-    else if (strcmp(cmd, "status") == 0)
-        engine_status((int)ipc_num(msg, "kind"), ipc_str(msg, "text"));
+        commands_state(out);
     else if (strcmp(cmd, "resolve") == 0)
         resolve(msg, out);
+    else
+        commands_run(cmd, msg, out);
 }
 
 static void quit(int fd)
@@ -259,9 +180,9 @@ static void quit(int fd)
     }
 }
 
-static void *serve(void *arg)
+static void serve(int fd)
 {
-    int fd = (int)(intptr_t)arg, known = 0;
+    int known = 0;
     cJSON *msg;
 
     socket_timeout(fd, 5000);
@@ -295,80 +216,6 @@ static void *serve(void *arg)
         if (rc != 0)
             break;
     }
-    close(fd);
-    pthread_mutex_lock(&lock);
-    connections--;
-    pthread_mutex_unlock(&lock);
-    return NULL;
-}
-
-static int open_listener(void)
-{
-    struct sockaddr_in a;
-    int one = 1, fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0)
-        return -1;
-    memset(&a, 0, sizeof(a));
-    a.sin_family = AF_INET;
-    a.sin_port = htons(IPC_PORT);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    if (bind(fd, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(fd, 16) != 0) {
-        close(fd);
-        return -1;
-    }
-    return fd;
-}
-
-static void *listener(void *arg)
-{
-    int fd = (int)(intptr_t)arg, one = 1, ok;
-    for (;;) {
-        struct pollfd p = { fd, POLLIN, 0 };
-        int c, n = fd >= 0 ? poll(&p, 1, 1000) : 0;
-        if (fd < 0 || reopen || (n > 0 && !(p.revents & POLLIN))) {
-            if (fd >= 0) {
-                log_line("background: opening its socket again");
-                close(fd);
-            }
-            os_sleep_us(500000);
-            fd = open_listener();
-            reopen = 0;
-            continue;
-        }
-        if (n <= 0)
-            continue;
-        if ((c = accept(fd, NULL, NULL)) < 0) {
-            if (errno != EINTR && errno != ECONNABORTED)
-                reopen = 1;
-            continue;
-        }
-        setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-        pthread_mutex_lock(&lock);
-        ok = connections < MAX_CONNECTIONS;
-        connections += ok;
-        pthread_mutex_unlock(&lock);
-        if (ok && start_thread(serve, (void *)(intptr_t)c, NULL) != 0) {
-            pthread_mutex_lock(&lock);
-            connections--;
-            pthread_mutex_unlock(&lock);
-            ok = 0;
-        }
-        if (!ok)
-            close(c);
-    }
-    return NULL;
-}
-
-/* Rest mode closes listening sockets, and the process does not hear of it:
- * see if a connection still works. */
-static void check_listener(void)
-{
-    int fd = ipc_connect();
-    if (fd < 0)
-        reopen = 1;
-    else
-        close(fd);
 }
 
 /* ---- Start --------------------------------------------------------------- */
@@ -416,7 +263,7 @@ int main(void)
     const char *why;
     q_state *s;
     unsigned tick;
-    int fd, i, waiting = 0;
+    int i, waiting = 0;
 
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
@@ -430,12 +277,12 @@ int main(void)
         return 0;
     }
     mkdir(cfg_dest, 0777);
-    fd = make_key() == 0 ? open_listener() : -1;
-    if (fd < 0 || start_thread(listener, (void *)(intptr_t)fd, NULL) != 0) {
+    if (make_key() != 0 || listener_start(IPC_PORT, 0, MAX_CONNECTIONS, serve) != 0) {
         os_notify("P5F could not start in the background");
         log_line("background: no local server (errno %d)", errno);
         return 1;
     }
+    web_start();
     log_line("P5F " P5F_VERSION " in the background, server %s", cfg_url);
 
     /* Right after the console started there may be no network yet. */
@@ -458,7 +305,7 @@ int main(void)
 
     s = malloc(sizeof(*s));
     if (s) {
-        char msg[128];
+        char msg[300], url[64];
         engine_get(s);
         for (i = 0; i < s->n; i++)
             waiting += s->items[i].state == Q_WAITING || s->items[i].state == Q_ACTIVE;
@@ -466,6 +313,8 @@ int main(void)
             snprintf(msg, sizeof(msg), "P5F runs in the background, %d in the queue", waiting);
         else
             snprintf(msg, sizeof(msg), "P5F runs in the background");
+        if (web_url(url, sizeof(url)) == 0)
+            snprintf(msg + strlen(msg), sizeof(msg) - strlen(msg), "\nManage it at %s", url);
         os_notify(msg);
     }
     for (tick = 1; ; tick++) {
@@ -476,6 +325,6 @@ int main(void)
                 os_keep_awake();
         }
         if (tick % PROBE_S == 0)
-            check_listener();
+            listener_check();
     }
 }

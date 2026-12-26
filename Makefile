@@ -39,7 +39,7 @@ APP_SRC     := src/app.c src/backend.c src/fonts.c src/gfx.c src/launch.c src/me
                ps5/os_ps5.c ps5/tile.c
 BOTH_OBJS   := $(patsubst %.c,$(BUILD)/%.o,$(BOTH_SRC))
 APP_OBJS    := $(patsubst %.c,$(BUILD)/%.o,$(APP_SRC))
-BG_OBJS     := $(BUILD)/src/background.o
+BG_OBJS     := $(patsubst %.c,$(BUILD)/%.o,src/background.c src/commands.c src/listener.c src/web.c)
 OBJS        := $(BOTH_OBJS) $(APP_OBJS) $(BG_OBJS)
 P2F_OBJS    := $(patsubst %.c,$(BUILD)/%.o,$(P2F_SRC))
 
@@ -85,13 +85,14 @@ check:
 $(BUILD)/src/fonts.o: $(wildcard assets/fonts/*.ttf)
 
 $(BUILD)/src/launch.o: $(BACKGROUND)
+$(BUILD)/src/web.o: assets/web/index.html assets/icon0.png $(wildcard assets/fonts/*.ttf)
 
 # The version is on the screen and in the log: rebuild when it changes.
-$(BUILD)/src/app.o $(BUILD)/src/background.o: Makefile
+$(BUILD)/src/app.o $(BUILD)/src/background.o $(BUILD)/src/web.o: Makefile
 
 # A background part from another build is replaced when the app starts. They
 # know each other by this checksum of the source.
-BUILD_ID    := $(VERSION)-$(shell (cat Makefile $(sort $(wildcard src/*.[ch] ps5/*.[ch] wg/*.[ch])); git -C $(P2FLIB) rev-parse HEAD) 2>/dev/null | cksum | cut -d' ' -f1)
+BUILD_ID    := $(VERSION)-$(shell (cat Makefile assets/web/index.html $(sort $(wildcard src/*.[ch] ps5/*.[ch] wg/*.[ch])); git -C $(P2FLIB) rev-parse HEAD) 2>/dev/null | cksum | cut -d' ' -f1)
 $(BUILD)/src/ipc.o: $(BUILD)/build-id.h
 $(BUILD)/build-id.h: FORCE
 	@mkdir -p $(dir $@)

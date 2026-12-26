@@ -12,6 +12,9 @@
 #ifndef APP_DIR
 #define APP_DIR "/data/p5f"   /* the tests use another folder */
 #endif
+#ifndef WEB_PORT
+#define WEB_PORT 8790
+#endif
 #ifndef P5F_VERSION
 #define P5F_VERSION "dev"
 #endif
@@ -19,6 +22,8 @@
 extern char cfg_url[512], cfg_token[256], cfg_dest[512];
 extern char cfg_ca[512], cfg_dns[64], cfg_wg[512];
 extern int cfg_auto_install;
+extern int cfg_web_port;          /* 0: no web page */
+extern char cfg_web_password[64]; /* "": a code of our own */
 extern uint64_t cfg_retry_expire;
 
 /* Changes when config.ini or a file that it names changes. */

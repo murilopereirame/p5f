@@ -237,5 +237,35 @@ quit
 S
 check "it works after the settings are fixed" cmp "$T/root/zz.txt" "$T/dl/zz.txt"
 
+# 9. The web page. It is there without the app; its code and logins stay the
+#    same after a restart, until web_password changes.
+stop_bg; reset
+server PREPARE_MS=700
+backend() {
+  "$DATA/p5f-background.elf" > "$T/alone.log" 2>&1 & echo $! >> "$T/pids"; disown
+  for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/$((PORTS + 3))) 2>/dev/null && return; sleep 0.1; done
+}
+login() { curl -s -o /dev/null -w '%{http_code}' -H 'X-P5F: 1' -d "{\"code\":\"$1\"}" "http://127.0.0.1:$((PORTS + 3))/api/login"; }
+backend
+node tests/host/web.mjs $((PORTS + 3)) "$DATA/web.login" | tee "$T/web.log"
+PASS=$((PASS + $(grep -c "^PASS" "$T/web.log"))); FAIL=$((FAIL + $(grep -c "^FAIL" "$T/web.log")))
+check "the web tests ran to their end" grep -q "does not notice" "$T/web.log"
+check "the login file is private" [ "$(stat -c %a "$DATA/web.login")" = 600 ]
+CODE=$(head -1 "$DATA/web.login")
+stop_bg; backend
+check "the same code after a restart" [ "$(login "$CODE")" = 200 ]
+stop_bg; echo "web_password = my own" >> "$DATA/config.ini"; backend
+check "web_password" [ "$(login "my own")" = 200 ]
+check "the code does not work then" [ "$(login "$CODE")" = 403 ]
+stop_bg; echo "web_port = 0" >> "$DATA/config.ini"; backend
+check "web_port = 0 turns it off" [ "$(login "my own")" = 000 ]
+stop_bg
+config "$T/dl"
+app <<S
+wait 1200
+shot $SHOTS/sign.ppm
+quit
+S
+
 echo "$PASS passed, $FAIL failed"
 [ $FAIL -eq 0 ]

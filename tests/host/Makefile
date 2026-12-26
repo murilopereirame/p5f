@@ -15,7 +15,8 @@ CFLAGS  := -O2 -g -Wall -Wno-unused-parameter -Wno-format-truncation -pthread \
            -Ip2f-lib/third_party/cJSON \
            -DAPP_DIR='"$(APP_DIR)"' -DP5F_VERSION='"test"' \
            -DSTREAM_MEMORY=8000000 -DBACKGROUND_ELF='"$(OUT)/p5f-background"' \
-           -DIPC_PORT=$(PORTS) -DLOADER_PORT='($(PORTS)+1)' -DWEBSRV_PORT='($(PORTS)+2)'
+           -DIPC_PORT=$(PORTS) -DLOADER_PORT='($(PORTS)+1)' -DWEBSRV_PORT='($(PORTS)+2)' \
+           -DWEB_PORT='($(PORTS)+3)'
 BOTH    := $(WG_SRC) src/config.c src/engine.c src/ipc.c src/pkg.c src/retry.c src/stream.c \
            tests/host/os_host.c tests/host/install_host.c
 APP     := src/app.c src/backend.c src/fonts.c src/gfx.c src/launch.c src/meta.c
@@ -24,10 +25,11 @@ objs     = $(patsubst %.c,$(OUT)/%.o,$(1))
 $(OUT)/p5f: $(call objs,$(APP) $(BOTH)) $(LIBP2F)
 	$(CC) -pthread -o $@ $^ -lm
 
-$(OUT)/p5f-background: $(call objs,src/background.c $(BOTH)) $(LIBP2F)
+$(OUT)/p5f-background: $(call objs,src/background.c src/commands.c src/listener.c src/web.c $(BOTH)) $(LIBP2F)
 	$(CC) -pthread -o $@ $^ -lm
 
 $(OUT)/src/launch.o: $(OUT)/p5f-background
+$(OUT)/src/web.o: assets/web/index.html
 
 all: $(OUT)/p5f
 .PHONY: all

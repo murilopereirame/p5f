@@ -25,6 +25,8 @@ static int outdated;             /* replace the background part when it can end 
 static q_state now;
 static int wg_up;
 static char wg_text[256];
+static int silent;               /* the background part does not answer now */
+static char web_text[200];
 
 static pthread_mutex_t call_lock = PTHREAD_MUTEX_INITIALIZER;
 static int call_fd = -1;
@@ -34,6 +36,16 @@ int backend_in_background(void)
     int v;
     pthread_mutex_lock(&lock);
     v = !local;
+    pthread_mutex_unlock(&lock);
+    return v;
+}
+
+int backend_health(char *web, size_t n)
+{
+    int v;
+    pthread_mutex_lock(&lock);
+    v = local ? BACKEND_NONE : silent ? BACKEND_SILENT : BACKEND_RUNS;
+    snprintf(web, n, "%s", v == BACKEND_RUNS ? web_text : "");
     pthread_mutex_unlock(&lock);
     return v;
 }
@@ -105,6 +117,14 @@ static int refresh(void)
     now = s;
     wg_up = (int)ipc_num(a, "wg_up");
     copy(wg_text, sizeof(wg_text), a, "wg");
+    silent = 0;
+    if (ipc_str(a, "web_url")[0] && ipc_str(a, "web_code")[0])
+        snprintf(web_text, sizeof(web_text), "Manage it from a browser: %s   Code: %s",
+                 ipc_str(a, "web_url"), ipc_str(a, "web_code"));
+    else if (ipc_str(a, "web_url")[0])
+        snprintf(web_text, sizeof(web_text), "Manage it from a browser: %s", ipc_str(a, "web_url"));
+    else
+        copy(web_text, sizeof(web_text), a, "web_error");
     pthread_mutex_unlock(&lock);
     cJSON_Delete(a);
     return 0;
@@ -231,6 +251,9 @@ static void *keeper(void *arg)
         }
         if (!lost) {
             lost = os_now_us();
+            pthread_mutex_lock(&lock);
+            silent = 1;
+            pthread_mutex_unlock(&lock);
             say(ST_WARN, "Connecting to the background part of P5F...");
         }
         {   /* It may only have to open its socket again. */
