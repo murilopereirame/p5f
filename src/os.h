@@ -1,7 +1,8 @@
 /*
  * What the app needs from the system: a screen, a controller, a clock and a
  * notification. The app (src/) has no console code.
- *   ps5/os_ps5.c        the PS5
+ *   ps5/os_ps5.c        the PS5: screen and controllers
+ *   ps5/system_ps5.c    the PS5: the rest, also for the background part
  *   tests/host/os_host.c  Linux, for the tests: scripted buttons, screenshots
  */
 #ifndef P5F_OS_H
@@ -27,6 +28,9 @@
 /* Open the screen and the controllers. Return 0, or -1 (it has told the
  * user why, as far as it can). */
 int os_init(void);
+
+/* For the background part instead, which has neither. */
+void os_background_init(void);
 
 /* Show a GFX_W x GFX_H frame and wait for vsync. Pixels are bytes R, G, B,
  * A in memory, row by row. */

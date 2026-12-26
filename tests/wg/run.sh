@@ -92,5 +92,33 @@ printf '[Interface]\nPrivateKey = x\n' > "$T/bad.conf"
 "$OUT/wg_download" "$T/bad.conf" http://10.66.0.1:8000 $TOKEN x "$T/o6" 2>&1 | grep -q "no IPv4 Address" \
   && ok "bad config is reported" || bad "bad config"
 
+# 7. The app and its background part: only that one has the tunnel, and the
+#    app's own requests (the file list) go through it.
+APP=build/host-wg
+OUT=$APP PORTS=18810 make -s -f tests/host/Makefile > "$T/build.log" 2>&1 || { cat "$T/build.log"; exit 1; }
+DATA=$PWD/$APP/data
+rm -rf "$DATA"; mkdir -p "$DATA"
+node tests/host/loader.mjs elfldr 18811 "$T" & LOADER=$!
+trap 'stop_peer; kill $SRV $LOADER $(cat "$T/pids" 2>/dev/null) 2>/dev/null; rm -rf "$T"' EXIT
+start_peer
+conf < /dev/null
+printf 'url = http://files.wg:8000\ntoken = %s\ndest = %s\nwireguard = %s\n' $TOKEN "$T/o7" "$T/wg.conf" > "$DATA/config.ini"
+cat > "$T/script" <<S
+wait 300
+press down
+press cross
+log done big.bin
+wait 500
+shot $PWD/$APP/wireguard.ppm
+press r1
+wait 300
+quit
+S
+P5F_SCRIPT=$T/script timeout 60 "$APP/p5f" > "$T/app.log" 2>&1 && cmp -s "$T/root/big.bin" "$T/o7/big.bin" \
+  && ok "the app lists and downloads through the background part's tunnel" || { bad "app with a background part"; cat "$DATA/p5f.log"; }
+[ "$(grep -c "wireguard: started" "$DATA/p5f.log")" = 1 ] && [ -s "$T/pids" ] \
+  && ok "one tunnel for both" || bad "one tunnel for both"
+stop_peer
+
 echo "$PASS passed, $FAIL failed"
 [ $FAIL -eq 0 ]

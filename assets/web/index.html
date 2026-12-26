@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>P5F</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12161d">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<style>
+/* The colors and the font of the P5F screen (src/app.c). */
+@font-face { font-family: Figtree; font-weight: 500; src: url(/500.ttf); }
+@font-face { font-family: Figtree; font-weight: 700; src: url(/700.ttf); }
+:root { color-scheme: dark; --bg: #12161d; --panel: #1d232d; --raised: #303846; --text: #f4f6f8;
+  --dim: #a3abb8; --down: #5aa9f5; --ok: #86dc63; --onok: #10200b; --err: #ff8585; --warn: #ffc061; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 500 16px/1.45 Figtree, system-ui, sans-serif;
+  padding: 0 max(20px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(20px, env(safe-area-inset-left)); }
+h1, h2, p, ul { margin: 0; padding: 0; }
+h1 { font-size: 24px; }
+h2 { font-size: 22px; }
+button, input { font: inherit; color: inherit; }
+button { min-height: 44px; border: 0; border-radius: 10px; padding: 0 16px; background: var(--raised);
+  font-weight: 700; cursor: pointer; }
+button:hover { filter: brightness(1.15); }
+button:disabled { opacity: .35; cursor: default; filter: none; }
+button.main { background: var(--ok); color: var(--onok); }
+button.quiet { background: none; color: var(--dim); }
+:focus-visible { outline: 3px solid var(--down); outline-offset: 2px; }
+.dim { color: var(--dim); }
+.err { color: var(--err); }
+
+header, main { max-width: 1240px; margin: 0 auto; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 18px 0; }
+header img { width: 36px; height: 36px; border-radius: 8px; }
+header .right { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
+.sign::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 5px;
+  background: currentColor; margin-right: 8px; }
+.sign { color: var(--ok); }
+.sign.lost { color: var(--warn); }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; align-items: start;
+  padding-bottom: 40px; }
+section > .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 52px; }
+section > .head h2 { margin-right: auto; }
+#now { grid-column: 1 / -1; background: var(--panel); border-radius: 18px; padding: 22px 24px; }
+#now .name { font-size: 24px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+#now .big { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 20px;
+  margin-top: 10px; }
+#now .big b { font-size: 48px; line-height: 1.1; }
+.bar { height: 12px; border-radius: 6px; background: var(--raised); overflow: hidden; margin: 8px 0 12px; }
+.bar i { display: block; height: 100%; width: 0; background: var(--down); }
+.install .bar i { background: var(--ok); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#status { overflow-wrap: anywhere; flex: 1 1 260px; }
+
+ul { list-style: none; }
+li { border-top: 1px solid var(--raised); padding: 12px 0; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 8px 12px; }
+li .what { flex: 1 1 200px; overflow-wrap: anywhere; }
+li .what b { display: block; }
+li small { font-size: 14px; color: var(--dim); }
+li .acts { display: flex; gap: 6px; margin-left: auto; }
+li .acts button { padding: 0 12px; }
+button.name { background: none; padding: 0; text-align: left; flex: 1 1 200px; overflow-wrap: anywhere; }
+button.name span { color: var(--down); }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round;
+  stroke-linejoin: round; display: block; }
+#path { overflow-wrap: anywhere; }
+.note { padding: 18px 0; color: var(--dim); }
+
+nav { display: none; }
+#login { max-width: 380px; margin: 14vh auto 0; display: grid; gap: 16px; }
+#login img { width: 72px; border-radius: 16px; }
+#login input { height: 54px; border: 2px solid var(--raised); border-radius: 12px; background: var(--panel);
+  padding: 0 16px; font-size: 22px; width: 100%; }
+#login button { height: 54px; }
+
+@media (max-width: 760px) {
+  main { display: block; }
+  #now { margin-bottom: 8px; }
+  nav { display: flex; gap: 8px; margin: 12px 0 4px; }
+  nav button { flex: 1; }
+  nav button[aria-pressed=true] { background: var(--text); color: var(--bg); }
+  body.files #queue, body:not(.files) #files { display: none; }
+  .wide { display: none; }
+}
+</style>
+</head>
+<body>
+
+<form id="login" hidden>
+  <img src="/icon.png" alt="">
+  <h1>Manage P5F</h1>
+  <label for="code" class="dim">Enter the code that the P5F app shows at the top of its screen, or your web_password.</label>
+  <input id="code" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
+  <button class="main">Log in</button>
+  <p id="login-error" class="err" role="alert"></p>
+</form>
+
+<div id="app" hidden>
+  <header>
+    <img src="/icon.png" alt="">
+    <h1>P5F</h1>
+    <span id="sign" class="sign" role="status">Backend running</span>
+    <div class="right dim"><span id="space"></span><span id="wg" class="wide"></span>
+      <button id="logout" class="quiet">Log out</button></div>
+  </header>
+  <main>
+    <div id="now">
+      <p class="name" id="now-name"></p>
+      <div id="now-work">
+        <div class="big"><b id="now-percent"></b><span id="now-facts" class="dim"></span></div>
+        <div class="bar"><i id="now-bar"></i></div>
+      </div>
+      <div class="row"><p id="status" class="dim"></p>
+        <button id="now-pause">Pause</button><button id="now-cancel">Cancel</button></div>
+    </div>
+    <nav><button id="tab-queue">Queue</button><button id="tab-files">Files</button></nav>
+    <section id="queue">
+      <div class="head"><h2 id="queue-title">Queue</h2><button id="clear" class="quiet">Clear finished</button></div>
+      <ul id="items"></ul>
+    </section>
+    <section id="files">
+      <div class="head"><h2>Files</h2><button id="refresh" class="quiet">Refresh</button></div>
+      <div class="row"><button id="up">Back</button><span id="path" class="dim"></span></div>
+      <div class="row" id="folder-acts" style="margin:12px 0"><button id="get-folder">Download this folder</button>
+        <button id="install-folder" class="main">Install all packages</button></div>
+      <p id="files-error" class="err" role="alert"></p>
+      <ul id="entries"></ul>
+    </section>
+  </main>
+</div>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const WAITING = 0, ACTIVE = 1, PAUSED = 2, DONE = 3, FAILED = 4;   // engine.h
+let state = null, cwd = "", entries = [], speed = 0, seen = null, timer = 0, shown = "", listing = 0;
+
+class LoggedOut extends Error {}
+async function api(path, body) {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 25000);
+  try {
+    const r = await fetch("/api/" + path, body === undefined ? { signal: stop.signal } :
+      { method: "POST", headers: { "X-P5F": "1" }, body: JSON.stringify(body), signal: stop.signal });
+    const j = await r.json();
+    if (r.status === 401) { showLogin(); throw new LoggedOut(j.error); }
+    if (!r.ok) throw new Error(j.error);
+    return j;
+  } finally { clearTimeout(t); }
+}
+
+function el(tag, props, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
+function icon(d, label, onclick, disabled) {
+  const b = el("button", { onclick, disabled: !!disabled, title: label });
+  b.setAttribute("aria-label", label);
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+  return b;
+}
+const base = (p) => p.slice(p.lastIndexOf("/") + 1);
+const isPkg = (n) => /.\.pkg$/i.test(n) && !n.startsWith("._");
+function size(b) {
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (b >= 1024 && i < 4) { b /= 1024; i++; }
+  return (i ? b.toFixed(1).replace(/\.0$/, "") : b) + " " + u[i];
+}
+function left(s) {
+  return s < 60 ? "under 1 min left" : s < 3600 ? `${Math.round(s / 60)} min left` :
+    `${Math.floor(s / 3600)} h ${Math.floor(s / 60) % 60} min left`;
+}
+
+/* ---- Log in ---- */
+function showLogin() {
+  clearTimeout(timer);
+  $("app").hidden = true;
+  if ($("login").hidden) { $("login").hidden = false; $("code").focus(); }
+}
+$("login").onsubmit = async (e) => {
+  e.preventDefault();
+  $("login-error").textContent = "";
+  try {
+    await api("login", { code: $("code").value });
+    $("code").value = "";
+    start();
+  } catch (x) {
+    $("login-error").textContent = x.name === "TypeError" ? "The PS5 does not answer." : x.message;
+  }
+};
+$("logout").onclick = async () => { try { await api("logout", {}); } catch {} showLogin(); };
+
+/* ---- The queue ---- */
+async function poll() {
+  clearTimeout(timer);
+  try {
+    show(await api("state"));
+    $("sign").textContent = "Backend running";
+    $("sign").classList.remove("lost");
+  } catch (x) {
+    if (x instanceof LoggedOut) return;
+    $("sign").textContent = "The PS5 does not answer";
+    $("sign").classList.add("lost");
+    seen = null;
+  }
+  clearTimeout(timer);
+  timer = setTimeout(poll, document.hidden ? 10000 : 1000);
+}
+async function act(cmd, more) {
+  try {
+    const r = await api("do", { cmd, ...more });
+    await poll();
+    return r;
+  } catch (x) {
+    if (!(x instanceof LoggedOut)) say(x.name === "TypeError" ? "The PS5 does not answer." : x.message);
+  }
+}
+let said = 0;
+function say(text, bad = true) {
+  $("status").textContent = text;
+  $("status").className = bad ? "err" : "dim";
+  said = Date.now() + 4000;
+}
+
+const NAMES = [["Waiting", "Will install"], ["Downloading", "Installing"], ["Paused", "Paused"],
+  ["Downloaded", "Installed"], ["Failed", "Failed"]];
+const COLORS = ["--dim", "--down", "--warn", "--dim", "--err"];
+
+function show(s) {
+  const now = performance.now();
+  if (s.active && seen && seen.id === s.id && s.bytes_done >= seen.bytes) {
+    const v = (s.bytes_done - seen.bytes) * 1000 / Math.max(1, now - seen.at);
+    speed = speed ? speed * .7 + v * .3 : v;
+  } else speed = 0;
+  seen = s.active ? { id: s.id, bytes: s.bytes_done, at: now } : null;
+  state = s;
+
+  $("space").textContent = s.space >= 0 ? size(s.space) + " free" : "";
+  $("wg").textContent = s.wg || "";
+  const part = s.preparing ? s.prepare_done / (s.prepare_total || 1) : s.bytes_done / (s.bytes_total || 1);
+  $("now").className = s.install ? "install" : "";
+  $("now-work").hidden = $("now-cancel").hidden = !s.active;
+  $("now-pause").hidden = !s.active || !!s.install;
+  $("now-name").textContent = s.active ? `${s.install ? "Installing" : "Downloading"} ${base(s.name)}` :
+    "Nothing is downloading";
+  if (s.active) {
+    const p = Math.floor(Math.min(1, part) * 100);
+    $("now-percent").textContent = p + "%";
+    $("now-bar").style.width = p + "%";
+    const f = s.preparing ? ["The server is preparing the file"] :
+      [`${size(s.bytes_done)} of ${size(s.bytes_total)}`, `${size(Math.round(speed))}/s`];
+    if (!s.preparing && speed > 0 && s.bytes_total > s.bytes_done) f.push(left((s.bytes_total - s.bytes_done) / speed));
+    if (s.retries) f.push(`${s.retries} of 8 retries`);
+    $("now-facts").textContent = f.join(", ");
+  }
+  if (Date.now() > said) {
+    $("status").textContent = s.status;
+    $("status").className = s.status_kind === 3 ? "err" : "dim";
+  }
+
+  const n = s.items.length;
+  $("queue-title").textContent = n ? `Queue, ${n} item${n === 1 ? "" : "s"}` : "Queue";
+  $("tab-queue").textContent = n ? `Queue ${n}` : "Queue";
+  $("clear").disabled = !s.items.some((q) => q.state === DONE);
+  /* Rebuild the list only when it changed: a button must not go away under a finger. */
+  const key = JSON.stringify(s.items);
+  if (key !== shown) {
+    const focus = document.activeElement?.dataset?.key;
+    shown = key;
+    $("items").replaceChildren(...s.items.map(item));
+    if (!n) $("items").append(el("li", { className: "note", textContent: "The queue is empty. Add something from Files." }));
+    if (focus) $("items").querySelector(`[data-key="${focus}"]`)?.focus();
+    drawEntries();
+  }
+}
+
+function item(q, i, all) {
+  const name = NAMES[q.state][q.install ? 1 : 0], id = q.id;
+  const facts = [q.size >= 0 ? size(q.size) : "Folder"];
+  if (q.state === PAUSED && q.total > 0 && q.done > 0) facts.push(Math.floor(q.done / q.total * 100) + "% done");
+  const sub = el("small", {}, el("span", { textContent: name, style: `color:var(${q.state === ACTIVE && q.install ? "--ok" : COLORS[q.state]})` }), ", " + facts.join(", "));
+  const what = el("div", { className: "what" }, el("b", { textContent: base(q.remote), title: q.remote }), sub);
+  if (q.note) what.append(el("small", { className: "err", textContent: q.note, style: "display:block;color:var(--err)" }));
+  const acts = el("div", { className: "acts" });
+  const add = (key, b) => { b.dataset.key = id + key; acts.append(b); };
+  if (q.state === PAUSED || q.state === FAILED)
+    add("t", icon("M7 5l12 7-12 7z", q.state === FAILED ? "Try again" : "Resume", () => act("toggle", { id })));
+  else if (q.state === WAITING || (q.state === ACTIVE && !q.install))
+    add("t", icon("M8 5v14M16 5v14", "Pause", () => act("toggle", { id })));
+  if (q.state !== ACTIVE && q.state !== DONE && all.length > 1)
+    add("n", icon("M5 4h14M12 20V9M7 13l5-5 5 5", "Do next", () => act("next", { id })));
+  if (all.length > 1) {
+    add("u", icon("M6 15l6-6 6 6", "Move up", () => act("shift", { id, dir: -1 }), i === 0));
+    add("d", icon("M6 9l6 6 6-6", "Move down", () => act("shift", { id, dir: 1 }), i === all.length - 1));
+  }
+  add("x", icon("M6 6l12 12M18 6L6 18", q.state === ACTIVE ? "Cancel" : "Remove", () => cancel(q)));
+  return el("li", {}, what, acts);
+}
+function cancel(q) {
+  if (q.state === ACTIVE && q.install && !confirm("Stop this install? It has to start again from zero.")) return;
+  act("cancel", { id: q.id });
+}
+$("clear").onclick = () => act("clear");
+$("now-pause").onclick = () => act("pause");
+$("now-cancel").onclick = () => { const q = state?.items.find((q) => q.id === state.id); if (q) cancel(q); };
+
+/* ---- The files ---- */
+const order = (a, b) => b.dir - a.dir || a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+const join = (dir, name) => dir ? dir + "/" + name : name;
+const read = async (path) => (await api("list?path=" + encodeURIComponent(path))).entries.sort(order);
+
+async function open(path) {
+  const mine = ++listing;
+  $("files-error").textContent = "";
+  $("path").textContent = "Loading...";
+  try {
+    const e = await read(path);
+    if (mine !== listing) return;
+    entries = e;
+    cwd = path;
+  } catch (x) {
+    if (mine !== listing || x instanceof LoggedOut) return;
+    $("files-error").textContent = x.name === "TypeError" ? "The PS5 does not answer." : x.message;
+  }
+  drawEntries();
+}
+function drawEntries() {
+  $("path").textContent = [state?.server, ...cwd.split("/")].filter(Boolean).join(" / ");
+  $("up").hidden = $("folder-acts").hidden = !cwd;
+  $("install-folder").hidden = !entries.some((e) => e.dir || isPkg(e.name));
+  $("entries").replaceChildren(...entries.map((e) => {
+    const path = join(cwd, e.name), q = state?.items.find((q) => q.remote === path);
+    if (e.dir) return el("li", {}, el("button", { className: "name", onclick: () => open(path) },
+      el("span", { textContent: e.name })), el("small", { textContent: q ? NAMES[q.state][0] : "Folder" }));
+    const acts = el("div", { className: "acts" });
+    const busy = q && q.state !== DONE && q.state !== FAILED;
+    if (!busy) {
+      acts.append(el("button", { textContent: "Download", onclick: () => add(path, e.size, 0) }));
+      if (isPkg(e.name)) acts.append(el("button", { textContent: "Install", className: "main", onclick: () => add(path, e.size, 1) }));
+    }
+    return el("li", {}, el("div", { className: "what" }, el("b", { textContent: e.name }),
+      el("small", { textContent: size(e.size) + (q ? ", " + NAMES[q.state][q.install ? 1 : 0].toLowerCase() : "") })), acts);
+  }));
+  if (!entries.length && !$("files-error").textContent)
+    $("entries").append(el("li", { className: "note", textContent: "This folder is empty." }));
+}
+async function add(remote, bytes, install) {
+  const r = await act("push", { remote, size: bytes, install });
+  if (r && !r.ok) say("The queue is full.");
+  else if (r) say(`Added to the queue: ${base(remote)}`, false);
+  return !!r?.ok;
+}
+/* Every package in a folder and the folders in it, as R2 does in the app. */
+async function packages(dir, list, depth) {
+  const found = [];
+  for (const e of list) {
+    const path = join(dir, e.name);
+    if (e.dir) { if (depth < 8) found.push(...await packages(path, await read(path), depth + 1)); }
+    else if (isPkg(e.name)) found.push([path, e.size]);
+  }
+  return found;
+}
+$("install-folder").onclick = async (e) => {
+  const b = e.currentTarget;
+  b.disabled = true;
+  try {
+    const found = await packages(cwd, entries, 0);
+    let n = 0;
+    for (const [path, bytes] of found) { if (!await add(path, bytes, 1)) break; n++; }
+    if (n === found.length) say(n ? `Added ${n} package${n === 1 ? "" : "s"} to install` : "No packages in this folder.", !n);
+  } catch (x) { if (!(x instanceof LoggedOut)) say(x.message); }
+  b.disabled = false;
+};
+$("get-folder").onclick = () => add(cwd, -1, 0);
+$("up").onclick = () => open(cwd.includes("/") ? cwd.slice(0, cwd.lastIndexOf("/")) : "");
+$("refresh").onclick = () => open(cwd);
+
+function tab(files) {
+  document.body.classList.toggle("files", files);
+  $("tab-files").setAttribute("aria-pressed", files);
+  $("tab-queue").setAttribute("aria-pressed", !files);
+}
+$("tab-files").onclick = () => tab(true);
+$("tab-queue").onclick = () => tab(false);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) poll(); });
+
+async function start() {
+  try { show(await api("state")); } catch (x) { if (x instanceof LoggedOut) return; }
+  $("login").hidden = true;
+  $("app").hidden = false;
+  shown = "";
+  poll();
+  open(cwd);
+}
+tab(false);
+start();
+}
+</script>
+</body>
+</html>

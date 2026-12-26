@@ -148,6 +148,11 @@ static void net_close(void *ctx, int h)
     lwip_close(h);
 }
 
+void wg_tunnel_finish(int h)
+{
+    lwip_shutdown(h, SHUT_WR);
+}
+
 static const p2f_net tunnel_net = {
     NULL, net_resolve, net_connect, net_send, net_recv, net_close
 };

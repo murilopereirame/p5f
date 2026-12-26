@@ -72,8 +72,10 @@ jobs:
           echo "P2F_LIB_BUILT=$(cat p2f-lib/VERSION) ($(git -C p2f-lib rev-parse --short HEAD))" >> "$GITHUB_ENV"
       - name: Check that it starts on firmware 14.23
         run: |
-          llvm-objdump-18 -d build/ps5/P5F/eboot.elf > "$RUNNER_TEMP/eboot.txt"
-          grep -q 0x14230000 "$RUNNER_TEMP/eboot.txt"
+          for f in build/ps5/P5F/eboot.elf p5f-background.elf; do
+            llvm-objdump-18 -d "$f" > "$RUNNER_TEMP/code.txt"
+            grep -q 0x14230000 "$RUNNER_TEMP/code.txt"
+          done
 
       - name: Name the zip
         id: zip
@@ -94,12 +96,14 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.zip.outputs.file }}
-          path: ${{ steps.zip.outputs.file }}
+          path: |
+            ${{ steps.zip.outputs.file }}
+            p5f-background.elf
           if-no-files-found: error
 
       - name: Attach the zip to the release
         if: github.event_name == 'release' && github.event.release.tag_name != 'latest'
-        run: gh release upload "$TAG" "$FILE" --clobber
+        run: gh release upload "$TAG" "$FILE" p5f-background.elf --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
@@ -109,7 +113,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest "$FILE" --prerelease \
+          gh release create latest "$FILE" p5f-background.elf --prerelease \
             --target "$GITHUB_SHA" --title "Latest build (main)" \
             --notes "Built from $GITHUB_SHA with p2f-lib $P2F_LIB_BUILT. Unpack the zip in /data/homebrew on the PS5 and start P5F from the Homebrew Launcher."
         env:

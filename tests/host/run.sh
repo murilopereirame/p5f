@@ -217,6 +217,26 @@ S
 check "a dropped connection does not end an install" installed "$PKGS/c-game.pkg" $GAME
 check "the drop was retried" grep -q "retry 1/8 for pkgs/c-game.pkg" "$DATA/p5f.log"
 
+# 7b2. Error pages in the middle: from a proxy in front of the server, and
+#      the server's own 404 for a file that is away for a moment.
+reset
+server RAW_FAIL=3:404html,404json,503
+app <<S
+wait 300
+press down
+press cross
+wait 200
+press down
+press down
+press down
+press down
+press r2
+log done pkgs/c-game.pkg
+quit
+S
+check "a 404 in the middle does not end an install" installed "$PKGS/c-game.pkg" $GAME
+check "the log says who sent it" grep -qE "retry ./8 for pkgs/c-game.pkg: a range request got HTTP (404|503)" "$DATA/p5f.log"
+
 # 7c. Damaged data never reaches the installer.
 reset
 server CORRUPT_RANGES=3
