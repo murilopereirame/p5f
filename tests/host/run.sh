@@ -138,7 +138,181 @@ S
 check "cancel a download" [ $? -eq 0 ]
 check "a cancelled item is not saved" [ ! -s "$DATA/queue.txt" ]
 
-# 6. No server: an error on the screen, no crash.
+# 7. Streamed installs. tests/host/installer.mjs plays the console's
+#    installer: what it "installs" ends up in $INSTALL_DIR.
+export INSTALL_DIR=$T/installed
+PKGS=$T/root/pkgs
+reset() { rm -rf "$DL" "$INSTALL_DIR" "$DATA/p5f.log" "$DATA/queue.txt"; mkdir -p "$INSTALL_DIR"; }
+make_pkg() { node tests/host/make_pkg.mjs "$@"; }
+installed() { cmp "$1" "$INSTALL_DIR/$2.pkg"; }
+GAME=EP0001-CUSA00001_00-GAME000000000000
+PATCH=EP0001-CUSA00001_00-PATCH00000000000
+DLC=EP0001-CUSA00001_00-DLC0000000000000
+PS5=EP0001-PPSA00001_00-GAME000000000000
+mkdir -p "$PKGS/sub"
+# pkgs/ is: sub/, ._c-game.pkg, a-dlc.pkg, b-patch.pkg, c-game.pkg, readme.txt.
+make_pkg "$PKGS/a-dlc.pkg"    700000 $DLC dlc
+make_pkg "$PKGS/b-patch.pkg" 3000000 $PATCH patch
+make_pkg "$PKGS/c-game.pkg" 30000001 $GAME game
+make_pkg "$PKGS/sub/ps5.PKG" 9000000 $PS5 ps5
+make_pkg "$T/root/part_0.pkg" 2000000 $GAME part
+echo junk > "$PKGS/._c-game.pkg"
+echo text > "$PKGS/readme.txt"
+# The root list is now: games/, pkgs/, big.bin, part_0.pkg, zz.txt.
+
+# 7a. R2 on a folder: every package in it, the game before its update and DLC.
+reset
+server RANGE_LOG="$T/ranges"
+app <<S
+wait 300
+press down
+press r2
+log start pkgs/c-game.pkg
+wait 200
+shot $SHOTS/installing.ppm
+press r1
+wait 50
+shot $SHOTS/install-queue.ppm
+log done pkgs/a-dlc.pkg
+log done pkgs/b-patch.pkg
+quit
+S
+check "install a folder: the script ran to its end" [ $? -eq 0 ]
+check "install a game" installed "$PKGS/c-game.pkg" $GAME
+check "install an update" installed "$PKGS/b-patch.pkg" $PATCH
+check "install a DLC" installed "$PKGS/a-dlc.pkg" $DLC
+check "install a PS5 package in a subfolder" installed "$PKGS/sub/ps5.PKG" $PS5
+check "the game goes before its update and DLC" [ "$(grep "^INSTALL " "$T/app.log" | awk '{print $2}' | tr '\n' ' ')" = "ps5.PKG c-game.pkg a-dlc.pkg b-patch.pkg " ]
+check "no package is saved" [ -z "$(find "$DL" -type f 2>/dev/null)" ]
+check "the queue is empty after the installs" [ ! -s "$DATA/queue.txt" ]
+
+# 7b. The connection drops, and the server is away for a while.
+reset
+server CUT_AFTER=200000
+( for _ in $(seq 200); do grep -q "install pkgs/c-game" "$DATA/p5f.log" 2>/dev/null && break; sleep 0.05; done
+  kill -STOP $SRV; sleep 1; kill -CONT $SRV ) &
+app <<S
+wait 300
+press down
+press cross
+wait 200
+press down
+press down
+press down
+press down
+press r2
+log done pkgs/c-game.pkg
+quit
+S
+check "a dropped connection does not end an install" installed "$PKGS/c-game.pkg" $GAME
+check "the drop was retried" grep -q "retry 1/8 for pkgs/c-game.pkg" "$DATA/p5f.log"
+
+# 7c. Damaged data never reaches the installer.
+reset
+server CORRUPT_RANGES=3
+app <<S
+wait 300
+press down
+press cross
+wait 200
+press down
+press down
+press down
+press down
+press r2
+log done pkgs/c-game.pkg
+quit
+S
+check "damaged data is fetched again" installed "$PKGS/c-game.pkg" $GAME
+check "the damage was seen" grep -q "failed its hash" "$DATA/p5f.log"
+
+# 7d. Files that cannot be installed; the others still are.
+reset
+server X=1
+app <<S
+wait 300
+press down
+press down
+press r2
+wait 100
+shot $SHOTS/not-a-pkg.ppm
+press down
+press r2
+log Failed: part_0.pkg
+quit
+S
+check "a part of a split package is refused" grep -q "Failed: part_0.pkg - the package is not complete" "$DATA/p5f.log"
+check "other files are not queued" [ "$(grep -c "^start" "$DATA/p5f.log")" = 1 ]
+check "a failed install waits after a restart" grep -q "^PI.*part_0.pkg$" "$DATA/queue.txt"
+
+# 7e. The console refuses the package.
+reset
+INSTALL_REFUSE=1 app <<S
+wait 300
+press down
+press cross
+wait 200
+press down
+press down
+press down
+press down
+press r2
+log Failed: pkgs/c-game.pkg
+quit
+S
+check "the console's error is shown" grep -q "error 80990015" "$DATA/p5f.log"
+
+# 7f. Pause does nothing, cancel stops the install.
+reset
+server PREPARE_MS=1500
+app <<S
+wait 300
+press down
+press cross
+wait 200
+press down
+press down
+press down
+press down
+press r2
+log start pkgs/c-game.pkg
+press square
+press r1
+wait 100
+press square
+log cancelled pkgs/c-game.pkg
+quit
+S
+check "cancel an install" [ $? -eq 0 ]
+check "nothing was installed" [ -z "$(ls "$INSTALL_DIR")" ]
+
+# 7g. An install that the app's end interrupted starts again; auto_install.
+echo "auto_install = 1" >> "$DATA/config.ini"
+reset
+server PREPARE_MS=1500
+app <<S
+wait 300
+press down
+press cross
+wait 200
+press down
+press down
+press down
+press down
+press cross
+log start pkgs/c-game.pkg
+quit
+S
+check "an interrupted install is saved" grep -q "^WI.*c-game.pkg$" "$DATA/queue.txt"
+app <<S
+log done pkgs/c-game.pkg
+quit
+S
+check "it starts again with the app" installed "$PKGS/c-game.pkg" $GAME
+check "auto_install: X does not download" [ ! -e "$DL/c-game.pkg" ]
+sed -i '/auto_install/d' "$DATA/config.ini"
+
+# 8. No server: an error on the screen, no crash.
 kill $SRV; wait $SRV 2>/dev/null; SRV=
 app <<S
 wait 500
