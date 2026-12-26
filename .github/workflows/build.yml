@@ -28,6 +28,10 @@ concurrency:
 env:
   SDK_VERSION: v0.50
   SDK_SHA256: 2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2
+  # The SDK's startup code has a list of firmwares, and a program quits before
+  # main() on any other. v0.50 ends at 14.22; this commit adds 14.23 to 14.42.
+  # Remove it once a release has them.
+  SDK_COMMIT: dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
 
 jobs:
   app:
@@ -48,18 +52,28 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-18 lld-18 zip unzip
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 zip unzip
       - name: Install the PS5 SDK
         run: |
           curl -fsSL -o "$RUNNER_TEMP/sdk.zip" \
             "https://github.com/ps5-payload-dev/sdk/releases/download/$SDK_VERSION/ps5-payload-sdk.zip"
           echo "$SDK_SHA256  $RUNNER_TEMP/sdk.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/sdk.zip" -d "$RUNNER_TEMP"
+          git init -q "$RUNNER_TEMP/sdk-src"
+          git -C "$RUNNER_TEMP/sdk-src" fetch -q --depth 1 \
+            https://github.com/ps5-payload-dev/sdk "$SDK_COMMIT"
+          git -C "$RUNNER_TEMP/sdk-src" checkout -q FETCH_HEAD
+          make -C "$RUNNER_TEMP/sdk-src" install \
+            DESTDIR="$RUNNER_TEMP/ps5-payload-sdk" LLVM_CONFIG=llvm-config-18
           echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
       - name: Build
         run: |
           make -j"$(nproc)"
           echo "P2F_LIB_BUILT=$(cat p2f-lib/VERSION) ($(git -C p2f-lib rev-parse --short HEAD))" >> "$GITHUB_ENV"
+      - name: Check that it starts on firmware 14.23
+        run: |
+          llvm-objdump-18 -d build/ps5/P5F/eboot.elf > "$RUNNER_TEMP/eboot.txt"
+          grep -q 0x14230000 "$RUNNER_TEMP/eboot.txt"
 
       - name: Name the zip
         id: zip
