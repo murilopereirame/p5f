@@ -3,7 +3,7 @@
 # Included first by every Makefile that compiles them. A submodule that is
 # already there is left alone, so you can try another commit in it. Paths
 # are relative to the repository root.
-DEPS_FILES := p2f-lib/Makefile third_party/font8x8/font8x8_basic.h \
+DEPS_FILES := p2f-lib/Makefile \
               third_party/lwip/src/Filelists.mk \
               third_party/wireguard-lwip/src/wireguard.c \
               p2f-lib/third_party/mbedtls/library/aes.c \

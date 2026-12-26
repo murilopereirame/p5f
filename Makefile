@@ -17,7 +17,7 @@ include deps.mk
 
 BUILD       := build/ps5
 P2FLIB      := p2f-lib
-FONT        := third_party/font8x8
+CJSON       := $(P2FLIB)/third_party/cJSON
 APPDIR      := $(BUILD)/P5F
 
 include wg/wg.mk
@@ -30,14 +30,14 @@ P2F_INC     := -I$(P2FLIB)/include -I$(P2FLIB)/src \
 P2F_DEFS    := -DMBEDTLS_CONFIG_FILE='"p2f_mbedtls_config.h"' \
                -DP2F_VERSION='"$(shell cat $(P2FLIB)/VERSION 2>/dev/null)"'
 
-APP_SRC     := src/app.c src/gfx.c src/pkg.c src/retry.c src/stream.c \
+APP_SRC     := src/app.c src/fonts.c src/gfx.c src/meta.c src/pkg.c src/retry.c src/stream.c \
                ps5/install_ps5.c ps5/os_ps5.c ps5/tile.c ps5/platform_ps5.c
 OBJS        := $(patsubst %.c,$(BUILD)/%.o,$(APP_SRC) $(WG_SRC))
 P2F_OBJS    := $(patsubst %.c,$(BUILD)/%.o,$(P2F_SRC))
 
 PS5_CC      := $(PS5_PAYLOAD_SDK)/bin/prospero-clang
 CFLAGS      := -O2 -MMD -MP
-APP_CFLAGS  := $(CFLAGS) -Wall -Isrc -Ips5 -I$(P2FLIB)/include -I$(FONT) $(WG_INC) \
+APP_CFLAGS  := $(CFLAGS) -Wall -Isrc -Ips5 -I$(P2FLIB)/include -I$(CJSON) -isystem third_party/stb $(WG_INC) \
                -DP5F_VERSION='"$(VERSION)"' -DSTREAM_MEMORY=268435456
 P2F_CFLAGS  := $(CFLAGS) $(P2F_INC) $(P2F_DEFS)
 LIBS        := -lSceVideoOut -lScePad -lSceUserService -lSceSystemService \
@@ -62,6 +62,9 @@ $(OBJS) $(P2F_OBJS): | check
 
 check:
 	@test -x "$(PS5_CC)" || { echo "Set PS5_PAYLOAD_SDK to the ps5-payload-sdk folder"; exit 1; }
+
+# The font files are part of the program.
+$(BUILD)/src/fonts.o: $(wildcard assets/fonts/*.ttf)
 
 # The version is on the screen: rebuild that file when it changes.
 $(BUILD)/src/app.o: Makefile

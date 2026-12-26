@@ -53,8 +53,16 @@ started by the Homebrew Launcher has normal file access.
 
 ## Use
 
-L1 and R1 switch between the file list and the queue. The bottom panel always
-shows the download in progress and the next item in the queue.
+L1 and R1 switch between the file list and the queue. The strip at the
+bottom always shows the download or install in progress and what comes next.
+
+The panel on the right shows the item under the cursor. For a `.pkg` that is
+its cover, name, version, title ID, size and the space left after installing.
+The app reads these from the package on the server, after the cursor rests on
+it for a moment. The first time, the server has to hash the whole file before
+it can send anything, so the details of a large package can take a while; the
+panel says so. Covers and names are kept in `/data/p5f/covers` (at most
+512 files, safe to delete).
 
 File list:
 
@@ -188,7 +196,7 @@ PersistentKeepalive = 25          # optional
 
 - Keep the app in the foreground. The PS5 suspends or closes it otherwise.
 - A USB drive is at `/mnt/usb0`. FAT32 cannot keep files larger than 4 GB. Use exFAT.
-- Text on screen uses an 8x8 font with Latin-1 characters. Other characters show as `?`.
+- The font (Figtree) has Latin characters. Others, such as Japanese, show as `?`.
 - If the screen cannot be opened, a notification shows the call that failed.
 
 ## Retries
@@ -218,15 +226,16 @@ make deploy PS5_HOST=192.168.1.50           # copy it to the PS5 over FTP (port 
 
 | Path | Contents |
 |---|---|
-| `src/` | The app: screens, queue, retries. No console code; `os.h` is what it needs from the system. |
+| `src/` | The app: screens, queue, retries. No console code; `os.h` is what it needs from the system. `gfx.c` draws, `meta.c` reads names and covers from packages on the server. |
 | `ps5/` | The PS5 side: video out, controllers, notifications (`os_ps5.c`), the package installer (`install_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
 | `wg/` | The WireGuard tunnel (the same code as in P2PS). |
-| `p2f-lib/`, `third_party/` | The dependencies, as git submodules. `deps.mk` fetches them during the build. |
+| `p2f-lib/`, `third_party/` | The dependencies, as git submodules (`third_party/stb/` is a plain copy). `deps.mk` fetches them during the build. |
+| `assets/` | The icon and the fonts. |
 | `tests/` | Tests that run on Linux. |
 
 ### Dependencies
 
-p2f-lib, font8x8, lwIP and wireguard-lwip are git submodules, each pinned to
+p2f-lib, lwIP and wireguard-lwip are git submodules, each pinned to
 one commit. `make` fetches the ones that are missing, and the sources p2f-lib
 needs itself (mbedTLS, cJSON). It does not touch a submodule that is already
 there: after a `git pull` that moves one, run `git submodule update` (`make`
@@ -243,7 +252,8 @@ git add p2f-lib && git commit -m "Use p2f-lib <version>"
 
 `make test` builds the whole app for Linux and drives it with scripted button
 presses against p2f-lib's mock server: first start, file and folder
-downloads, streamed installs (with a stand-in for the console's installer), pause, restart and resume, a dropped connection, cancel, and no
+downloads, streamed installs (with a stand-in for the console's installer),
+names and covers, pause, restart and resume, a dropped connection, cancel, and no
 server. It also tests the retry counter and the pixel order. Needs Node 20+.
 
 `tests/wg/run.sh` tests the tunnel against
@@ -266,7 +276,9 @@ To release: run "Bump version", then publish a release from the new tag.
 - This code: MIT (same as P2PS and p2f-lib).
 - `ps5/tile.c` is based on the PS5 port of SDL (zlib license, in the file).
 - p2f-lib bundles mbedTLS (Apache-2.0), cJSON (MIT) and the Mozilla CA list
-  (MPL-2.0). font8x8: public domain. The tunnel uses lwIP and wireguard-lwip
+  (MPL-2.0). The font is Figtree (SIL Open Font License 1.1,
+  `assets/fonts/OFL.txt`). `third_party/stb/` (stb_image, stb_truetype) is
+  public domain. The tunnel uses lwIP and wireguard-lwip
   (BSD-3-Clause).
 - The built `eboot.elf` also contains the startup code and libc of
   ps5-payload-sdk (GPL-3.0-or-later), so the binary as a whole is under the

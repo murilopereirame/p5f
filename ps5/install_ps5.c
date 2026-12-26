@@ -12,6 +12,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/param.h>
+#include <sys/mount.h>
 #include <unistd.h>
 
 #include <ps5/kernel.h>
@@ -211,6 +213,16 @@ int install_poll(int all_read, char *err, size_t errlen)
     now.started = 1;
     now.all_there |= there;
     return INSTALL_RUNNING;
+}
+
+int64_t install_free_space(void)
+{
+    /* The folder the console installs to (/user/app). /data is on the same
+     * disk. */
+    struct statfs st;
+    if (statfs("/user", &st) != 0 && statfs("/data", &st) != 0)
+        return -1;
+    return st.f_bavail > 0 ? st.f_bavail * (int64_t)st.f_bsize : 0;
 }
 
 void install_cancel(void)
