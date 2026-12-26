@@ -214,7 +214,12 @@ in total).
 ## Build
 
 Needs `clang-18` and `lld-18` (or newer), `zip`, and the
-[ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) (tested with v0.50).
+[ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) (v0.50 or newer).
+
+A program starts only on the firmwares its SDK knows, and quits without a
+message on any other. SDK v0.50 ends at 14.22. For 14.23 to 14.42, install the
+SDK's `master` branch over it (`make install DESTDIR=/path/to/ps5-payload-sdk`
+in the SDK's source); the builds on GitHub do this.
 
 ```sh
 git clone https://github.com/murilopereirame/p5f.git
