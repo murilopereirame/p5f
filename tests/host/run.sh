@@ -272,8 +272,32 @@ log Failed: part_0.pkg
 quit
 S
 check "a part of a split package is refused" grep -q "Failed: part_0.pkg - the package is not complete" "$DATA/p5f.log"
-check "other files are not queued" [ "$(grep -c "^start" "$DATA/p5f.log")" = 1 ]
+check "other files are not queued" [ "$(grep -c " start " "$DATA/p5f.log")" = 1 ]
 check "a failed install waits after a restart" grep -q "^PI.*part_0.pkg$" "$DATA/queue.txt"
+
+# 7d2. log_level: debug has every request and who answered; off has nothing.
+echo "log_level = debug" >> "$DATA/config.ini"
+reset
+server RAW_FAIL=0:404html
+app <<S
+wait 300
+press down
+press down
+press cross
+log done part_0.pkg
+quit
+S
+check "a debug log has the requests" grep -qE "^[0-9-]{10} [0-9:]{8}Z debug GET /api/raw.*: HTTP 404 from 127.0.0.1:[0-9]+ \(proxy/1.0\)" "$DATA/p5f.log"
+check "the token is not in the log" [ "$(grep -c "$TOKEN" "$DATA/p5f.log")" = 0 ]
+sed -i 's/^log_level.*/log_level = off/' "$DATA/config.ini"
+rm -f "$DATA/p5f.log"
+app <<S
+wait 500
+quit
+S
+check "log_level = off" [ ! -e "$DATA/p5f.log" ]
+sed -i '/log_level/d' "$DATA/config.ini"
+server X=1
 
 # 7e. The console refuses the package.
 reset

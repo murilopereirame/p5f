@@ -384,7 +384,7 @@ static int count_failure(const char *remote, const char *why)
     n = retry_fail(&dl.fails, now_s(), cfg_retry_expire);
     pthread_mutex_unlock(&lock);
     if (n <= MAX_TRIES)
-        log_line("retry %d/%d for %s: %s", n, MAX_TRIES, remote, why);
+        log_error("retry %d/%d for %s: %s", n, MAX_TRIES, remote, why);
     if (n < MAX_TRIES)
         set_status(ST_INFO, "Retry %d/%d: %s", n, MAX_TRIES, why);
     return n;
@@ -668,7 +668,7 @@ static int install_item(const char *remote, int deferred, char *why, size_t whyl
                 if (rc != P2F_OK)
                     install_cancel();
                 if (rc == INSTALL_NOT_RESUMED) {
-                    log_line("the PS5 did not go on, starting again: %s", remote);
+                    log_error("the PS5 did not go on, starting again: %s", remote);
                     why[0] = '\0';
                 }
             }
@@ -795,7 +795,7 @@ static void *worker(void *arg)
             snprintf(msg, sizeof(msg), "Failed: %s - %s", remote, why);
             set_status(ST_ERROR, "%s", msg);
             os_notify(msg);
-            log_line("%s", msg);
+            log_error("%s", msg);
         }
     }
     return NULL;
@@ -945,7 +945,7 @@ const char *engine_start(int in_app)
     if (cfg_wg[0]) {
         char err[400];
         if (wg_tunnel_start(cfg_wg, err, sizeof(err)) != 0) {
-            log_line("wireguard: %s", err);
+            log_error("wireguard: %s", err);
             snprintf(why, sizeof(why), "WireGuard could not start: %s", err);
             return why;
         }

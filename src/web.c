@@ -525,7 +525,7 @@ void web_start(void)
     if (listener_start(cfg_web_port, 1, MAX_CONNECTIONS, serve) != 0) {
         snprintf(problem, sizeof(problem), "The web page could not start: port %d is %s.", cfg_web_port,
                  errno == EADDRINUSE ? "in use" : "not available");
-        log_line("web: %s", problem);
+        log_error("web: %s", problem);
         return;
     }
     running = 1;

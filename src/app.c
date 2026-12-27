@@ -1218,7 +1218,7 @@ int main(void)
     mkdir(APP_DIR, 0777);
     log_line("P5F " P5F_VERSION " opening the screen");  /* shows that it got this far */
     if (os_init() != 0) {
-        log_line("the screen could not be opened");
+        log_error("the screen could not be opened");
         return 1;
     }
 

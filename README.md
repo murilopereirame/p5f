@@ -43,7 +43,7 @@ running, and a way to copy files to it (for example FTP).
    Optional keys: `ca` ([HTTPS](#https)), `dns` ([host names](#host-names-dns)),
    `wireguard` ([WireGuard](#wireguard)), `retry_expire` ([retries](#retries)),
    `auto_install` ([installs](#install-while-downloading)), `web_port` and
-   `web_password` ([web page](#from-a-browser)).
+   `web_password` ([web page](#from-a-browser)), `log_level` ([log](#use)).
    A comment needs its own line, starting with `#`.
    Make the token on the server with `node src/server/cli.ts add-token <user> <name>`.
 5. Start the app again. To end it, close it from the PS5's own menu.
@@ -99,7 +99,10 @@ failed or done):
 The app retries a failed download and resumes each time (see "Retries" below).
 The unfinished queue is kept in `/data/p5f/queue.txt`, so paused and waiting
 items are still there when you start the app again.
-The log is in `/data/p5f/p5f.log`.
+The log is in `/data/p5f/p5f.log`, with times in UTC. `log_level` in
+`config.ini` says what goes in: `off`, `error`, `info` (the default) or
+`debug`, which adds every request to the server and the address that answered
+it. At 4 MB it becomes `p5f.log.old`. The token is never in it.
 
 ### When the queue is finished
 

@@ -229,14 +229,17 @@ static void serve(int fd)
 static void crashed(int sig, siginfo_t *info, void *context)
 {
     const ucontext_t *uc = context;
-    char line[160];
-    int fd = open(APP_DIR "/p5f.log", O_WRONLY | O_APPEND), n;
+    char line[220];
+    size_t used;
+    int fd = !log_on(LOG_ERROR) ? -1 : open(APP_DIR "/p5f.log", O_WRONLY | O_APPEND), n;
 #if defined(__linux__)
     uintptr_t at = (uintptr_t)uc->uc_mcontext.gregs[REG_RIP];
 #else
     uintptr_t at = (uintptr_t)uc->uc_mcontext.mc_rip;
 #endif
-    n = snprintf(line, sizeof(line), "background: crashed, signal %d at main%+lld, address %p\n", sig,
+    log_prefix(LOG_ERROR, line, sizeof(line));
+    used = strlen(line);
+    n = (int)used + snprintf(line + used, sizeof(line) - used, "background: crashed, signal %d at main%+lld, address %p\n", sig,
                  (long long)at - (long long)(uintptr_t)main, info->si_addr);
     if (fd >= 0 && write(fd, line, (size_t)n) == n)
         close(fd);
@@ -318,7 +321,7 @@ int main(void)
     mkdir(cfg_dest, 0777);
     if (make_key() != 0 || listener_start(IPC_PORT, 0, MAX_CONNECTIONS, serve) != 0) {
         os_notify("P5F could not start in the background");
-        log_line("background: no local server (errno %d)", errno);
+        log_error("background: no local server (errno %d)", errno);
         return 1;
     }
     web_start();
