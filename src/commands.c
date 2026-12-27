@@ -33,6 +33,13 @@ void commands_state(cJSON *out)
     cJSON_AddStringToObject(out, "name", s->name);
     cJSON_AddStringToObject(out, "status", s->status);
     cJSON_AddNumberToObject(out, "status_kind", s->status_kind);
+    list = cJSON_AddObjectToObject(out, "after");
+    cJSON_AddNumberToObject(list, "action", s->after.action);
+    cJSON_AddNumberToObject(list, "item", s->after.item);
+    cJSON_AddStringToObject(list, "title", s->after.title_id);
+    cJSON_AddStringToObject(list, "name", s->after.name);
+    cJSON_AddNumberToObject(out, "after_in", s->after_in);
+    cJSON_AddNumberToObject(out, "exits", s->exits);
     list = cJSON_AddArrayToObject(out, "items");
     for (i = 0; i < s->n; i++) {
         const q_item *q = &s->items[i];
@@ -73,6 +80,9 @@ int commands_run(const char *cmd, const cJSON *msg, cJSON *out)
         engine_clear_done();
     else if (strcmp(cmd, "pause") == 0)
         engine_pause_active();
+    else if (strcmp(cmd, "after") == 0)
+        cJSON_AddNumberToObject(out, "ok", engine_after((int)ipc_num(msg, "action"),
+                                (int)ipc_num(msg, "item"), ipc_str(msg, "title"), ipc_str(msg, "name")));
     else if (strcmp(cmd, "status") == 0)
         engine_status((int)ipc_num(msg, "kind"), ipc_str(msg, "text"));
     else

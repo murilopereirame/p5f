@@ -286,7 +286,7 @@ int main(void)
     log_line("P5F " P5F_VERSION " in the background, server %s", cfg_url);
 
     /* Right after the console started there may be no network yet. */
-    while ((why = engine_start())) {
+    while ((why = engine_start(0))) {
         pthread_mutex_lock(&lock);
         snprintf(problem, sizeof(problem), "%s", why);
         starting = 0;

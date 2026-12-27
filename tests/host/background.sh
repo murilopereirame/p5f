@@ -51,6 +51,20 @@ config() { printf 'url = http://127.0.0.1:%s\ntoken = %s\ndest = %s\n' $PORT $TO
 export INSTALL_DIR=$T/installed
 reset() { rm -rf "$T/dl" "$T/dl2" "$INSTALL_DIR" "$DATA/p5f.log" "$DATA/queue.txt" "$T/background.log"; mkdir -p "$INSTALL_DIR"; }
 
+# What is installed on this "console" (src/titles.c): two with a name, one
+# without, and what must not be in the list.
+TITLES=$PWD/$OUT/titles
+rm -rf "$TITLES"
+mkdir -p "$TITLES"/{CUSA00001,PPSA00002,CUSA00009,NPXS20001,external}
+node -e '
+const text = "First Game\0", key = "TITLE\0", b = Buffer.alloc(36 + 8 + 16);
+b.write("\0PSF", 0, "latin1"); b.writeUInt32LE(36, 8); b.writeUInt32LE(44, 12); b.writeUInt32LE(1, 16);
+b.writeUInt16LE(0x204, 22); b.writeUInt32LE(text.length, 24); b.writeUInt32LE(16, 28);
+b.write(key, 36); b.write(text, 44);
+require("fs").writeFileSync(process.argv[1] + "/CUSA00001/param.sfo", b);
+require("fs").writeFileSync(process.argv[1] + "/PPSA00002/param.json", JSON.stringify(
+  { localizedParameters: { defaultLanguage: "en-US", "en-US": { titleName: "Astro" } } }));' "$TITLES"
+
 # 1. The app starts the background part; a download goes on without the app.
 config "$T/dl"
 reset
@@ -266,6 +280,227 @@ wait 1200
 shot $SHOTS/sign.ppm
 quit
 S
+
+# 10. When the queue is finished. The menu is: nothing, exit, rest mode, turn
+#     off, restart, an app, an item of the queue. It happens after 2 seconds.
+did() { cat "$T/background.log" 2>/dev/null | grep -cE "^(POWER|LAUNCH) $1"; }
+fresh() { stop_bg; reset; loader elfldr; }   # with the environment of now
+fresh
+server PREPARE_MS=700
+app <<S
+wait 300
+press r3
+wait 50
+shot $SHOTS/after-menu.ppm
+press down
+press down
+press cross
+wait 300
+shot $SHOTS/after-queue.ppm
+press l1
+wait 50
+shot $SHOTS/after-files.ppm
+press down
+press down
+press cross
+log done zz.txt
+wait 700
+shot $SHOTS/after-countdown.ppm
+log finished: do 2
+quit
+S
+check "rest mode after the queue" [ "$(did rest)" = 1 ]
+check "a notification says so first" grep -q "NOTIFY The queue is finished. The PS5 enters rest mode in 2 seconds" "$T/background.log"
+check "it happens once" [ ! -e "$DATA/after.txt" ]
+app <<S
+wait 300
+press down
+press cross
+log done big.bin
+wait 3000
+quit
+S
+check "not again after the next queue" [ "$(did rest)" = 1 ]
+
+fresh
+app <<S
+wait 300
+press r3
+press down
+press down
+press down
+press cross
+press l1
+press down
+press down
+press cross
+log The queue is finished
+wait 300
+press circle
+wait 2500
+quit
+S
+check "O in the countdown stops it" [ "$(did off)" = 0 ]
+
+# A paused item is not finished; the choice outlives the backend.
+fresh
+server PREPARE_MS=2000
+app <<S
+wait 300
+press r3
+press down
+press down
+press down
+press cross
+press l1
+press down
+press cross
+press down
+press cross
+log start big.bin
+press square
+log paused big.bin
+log done zz.txt
+wait 3000
+quit
+S
+check "a paused item holds it back" [ "$(did off)" = 0 ]
+stop_bg
+app <<S
+wait 300
+press r1
+wait 100
+press cross
+log finished: do 3
+quit
+S
+check "turn off, also after a restart of the backend" [ "$(did off)" = 1 ]
+
+# Exit: the app closes by itself (the script would end with an error).
+fresh
+app <<S
+wait 300
+press r3
+press down
+press cross
+press l1
+press down
+press down
+press cross
+log never
+S
+check "exit closes the app" [ $? -eq 0 ]
+check "the backend goes on" bg_runs
+
+# Launch: an app, with the app closed first.
+fresh
+app <<S
+wait 300
+press r3
+press up
+press up
+press cross
+wait 100
+shot $SHOTS/after-apps.ppm
+press down
+press down
+press cross
+press l1
+press down
+press down
+press cross
+log never
+S
+check "launching an app closes P5F" [ $? -eq 0 ]
+wait_log "Started First Game"
+check "launch an app" [ "$(did CUSA00001)" = 1 ]
+
+# Launch an item: it is installed; it fails; it is removed.
+fresh
+app <<S
+wait 300
+press r2
+press r3
+press up
+press cross
+wait 100
+shot $SHOTS/after-items.ppm
+press cross
+log done pkgs/game.pkg
+log never
+S
+wait_log "Started game.pkg"
+check "launch what the queue installed" [ "$(did CUSA00001)" = 1 ]
+export INSTALL_REFUSE=1; fresh; unset INSTALL_REFUSE
+app <<S
+wait 300
+press r2
+press r3
+press up
+press cross
+press cross
+log was not installed, so nothing
+wait 2500
+quit
+S
+check "an item that fails starts nothing" [ "$(did "")" = 0 ]
+fresh
+server PREPARE_MS=60000
+app <<S
+wait 300
+press r2
+press down
+press down
+press cross
+press r3
+press up
+press cross
+press cross
+wait 300
+press square
+wait 500
+press square
+quit
+S
+check "a removed item starts nothing" [ ! -e "$DATA/after.txt" ]
+
+# A game is open: do not close it.
+export GAME_OPEN=1; fresh; unset GAME_OPEN
+server X=1
+app <<S
+wait 300
+press r3
+press up
+press up
+press cross
+press cross
+press l1
+press down
+press down
+press cross
+log never
+S
+wait_log "was not started: another game"
+check "an open game is not replaced" [ "$(did "")" = 0 ]
+export POWER_FAILS=1; fresh; unset POWER_FAILS
+app <<S
+wait 300
+press r3
+press down
+press down
+press down
+press down
+press cross
+press l1
+press down
+press down
+press cross
+log did not restart: error 80b60004
+wait 300
+shot $SHOTS/after-failed.ppm
+quit
+S
+check "it says when the console refuses" [ $? -eq 0 ]
 
 echo "$PASS passed, $FAIL failed"
 [ $FAIL -eq 0 ]

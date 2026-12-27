@@ -100,6 +100,13 @@ static int refresh(void)
     copy(s.name, sizeof(s.name), a, "name");
     copy(s.status, sizeof(s.status), a, "status");
     s.status_kind = (int)ipc_num(a, "status_kind");
+    o = cJSON_GetObjectItemCaseSensitive(a, "after");
+    s.after.action = (int)ipc_num(o, "action");
+    s.after.item = (int)ipc_num(o, "item");
+    copy(s.after.title_id, sizeof(s.after.title_id), o, "title");
+    copy(s.after.name, sizeof(s.after.name), o, "name");
+    s.after_in = (int)ipc_num(a, "after_in");
+    s.exits = (int)ipc_num(a, "exits");
     cJSON_ArrayForEach(o, cJSON_GetObjectItemCaseSensitive(a, "items")) {
         q_item *q = &s.items[s.n];
         if (s.n == MAX_QUEUE)
@@ -213,7 +220,7 @@ static const char *go_local(void)
     if (!owner && queue_owner(0) != 0)
         return "P5F runs in the background but does not answer. Restart the PS5.";
     owner = 1;
-    if ((why = engine_start()))
+    if ((why = engine_start(1)))
         return why;
     pthread_mutex_lock(&lock);
     local = 1;
@@ -396,6 +403,23 @@ void backend_pause_active(void)
         cJSON_Delete(change(ipc_msg("pause")));
     else
         engine_pause_active();
+}
+
+int backend_after(int action, int item, const char *title_id, const char *name)
+{
+    cJSON *msg, *a;
+    int ok;
+    if (!backend_in_background())
+        return engine_after(action, item, title_id, name);
+    msg = ipc_msg("after");
+    cJSON_AddNumberToObject(msg, "action", action);
+    cJSON_AddNumberToObject(msg, "item", item);
+    cJSON_AddStringToObject(msg, "title", title_id);
+    cJSON_AddStringToObject(msg, "name", name);
+    a = change(msg);
+    ok = a ? ipc_num(a, "ok") != 0 : -1;
+    cJSON_Delete(a);
+    return ok;
 }
 
 void backend_status(int kind, const char *fmt, ...)

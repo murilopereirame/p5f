@@ -8,6 +8,7 @@
 
 #include <stdint.h>
 
+#include "after.h"
 #include "p2f.h"
 
 #define MAX_QUEUE   64
@@ -24,6 +25,7 @@ typedef struct {
     uint64_t done;       /* bytes at the last pause / finish */
     uint64_t total;
     char remote[1024];
+    char title_id[10];   /* of the package, once its install began */
     char note[160];      /* why it failed */
 } q_item;
 
@@ -41,13 +43,17 @@ typedef struct {
     char name[512];        /* the remote path */
     char status[512];      /* the last message */
     int status_kind;
+    after_choice after;    /* what to do when the queue is finished */
+    int after_in;          /* seconds until that happens; 0: not yet */
+    int exits;             /* goes up when the app has to close */
     int n;
     q_item items[MAX_QUEUE];
 } q_state;
 
 /* Start the tunnel (if set), load the saved queue and start working. The
- * config must be loaded. Returns NULL, or what is wrong. */
-const char *engine_start(void);
+ * config must be loaded. in_app: this is the app, not the background part.
+ * Returns NULL, or what is wrong. */
+const char *engine_start(int in_app);
 
 void engine_get(q_state *out);
 
@@ -66,6 +72,10 @@ int engine_shift(int id, int dir);
 void engine_clear_done(void);
 /* Pause the download in progress. */
 void engine_pause_active(void);
+/* Choose what to do, once, when the queue is finished (AFTER_*). item: for
+ * AFTER_ITEM, an install in the queue. title_id: for AFTER_APP. name: of what
+ * starts. Returns 0 if that cannot be chosen. */
+int engine_after(int action, int item, const char *title_id, const char *name);
 void engine_status(int kind, const char *text);
 
 /* Stop for good, before the process ends: nothing changes the queue or its

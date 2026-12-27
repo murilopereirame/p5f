@@ -81,6 +81,7 @@ File list:
 | Options | Refresh the list. |
 | R2 | [Install](#install-while-downloading) the `.pkg` under the cursor while it downloads, or every `.pkg` in the folder under the cursor. |
 | R1 | Show the queue. |
+| R3 | Choose what to do [when the queue is finished](#when-the-queue-is-finished) (also in the queue). |
 
 Queue (every item, in order, with its state: waiting, downloading, paused,
 failed or done):
@@ -99,6 +100,24 @@ The app retries a failed download and resumes each time (see "Retries" below).
 The unfinished queue is kept in `/data/p5f/queue.txt`, so paused and waiting
 items are still there when you start the app again.
 The log is in `/data/p5f/p5f.log`.
+
+### When the queue is finished
+
+R3 (press the right stick) opens a menu with what to do once the queue is
+finished: nothing, exit P5F, enter rest mode, turn off, restart, launch an
+installed app or game, or launch an item of the queue.
+
+- It counts down 30 seconds first, with a notification. O stops it; adding
+  something to the queue puts it off until that is done too. The web page has
+  the same menu and a button to stop it.
+- It happens once. After that the menu is back at "Do nothing".
+- A paused item is not finished, so it holds this back. A failed one does not.
+- Only an install can be launched from the queue, not a download. If it fails
+  or is taken out of the queue, nothing happens.
+- Launching closes P5F. It does not close a game that is open: then nothing is
+  launched. Turning off and restarting do not wait for a game.
+- Turning off or restarting ends the jailbreak on most setups.
+- If the PS5 refuses, the screen and a notification say so.
 
 ### Install while downloading
 
@@ -281,7 +300,7 @@ make deploy PS5_HOST=192.168.1.50           # copy it to the PS5 over FTP (port 
 | Path | Contents |
 |---|---|
 | `src/` | No console code; `os.h` is what it needs from the system. The app: `app.c` (screens), `gfx.c` (drawing), `meta.c` (names and covers of packages on the server). The background part: `background.c`, and `web.c` for its web page (`assets/web/`). The queue and its work are in `engine.c`; the app reaches them through `backend.c`, over the messages of `ipc.h`. `launch.c` starts the background part. |
-| `ps5/` | The PS5 side: video out and controllers (`os_ps5.c`), notifications (`system_ps5.c`), the package installer (`install_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
+| `ps5/` | The PS5 side: video out and controllers (`os_ps5.c`), notifications (`system_ps5.c`), the package installer (`install_ps5.c`), power and launching (`power_ps5.c`), the screen's pixel order (`tile.c`), and the p2f-lib platform hooks (`platform_ps5.c`). |
 | `wg/` | The WireGuard tunnel (the same code as in P2PS). |
 | `p2f-lib/`, `third_party/` | The dependencies, as git submodules (`third_party/stb/` is a plain copy). `deps.mk` fetches them during the build. |
 | `assets/` | The icon and the fonts. |

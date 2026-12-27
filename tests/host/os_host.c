@@ -23,7 +23,7 @@ static const struct { const char *name; unsigned bit; } names[] = {
     { "up", PAD_UP }, { "down", PAD_DOWN }, { "left", PAD_LEFT }, { "right", PAD_RIGHT },
     { "cross", PAD_CROSS }, { "circle", PAD_CIRCLE }, { "square", PAD_SQUARE },
     { "triangle", PAD_TRIANGLE }, { "l1", PAD_L1 }, { "r1", PAD_R1 }, { "l2", PAD_L2 },
-    { "r2", PAD_R2 }, { "options", PAD_OPTIONS },
+    { "r2", PAD_R2 }, { "options", PAD_OPTIONS }, { "r3", PAD_R3 },
 };
 
 int os_init(void)

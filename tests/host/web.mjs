@@ -32,7 +32,7 @@ async function until(what) {
 check("the page", (await call("/")).text.includes("<title>P5F</title>"));
 check("other sites cannot frame it", (await call("/")).headers.get("x-frame-options") === "DENY");
 check("an unknown page", (await call("/../config.ini")).status === 404);
-for (const p of ["/api/state", "/api/list?path="]) check(`${p} needs a login`, (await call(p)).status === 401);
+for (const p of ["/api/state", "/api/list?path=", "/api/apps"]) check(`${p} needs a login`, (await call(p)).status === 401);
 check("a change needs a login", (await push("zz.txt")).status === 401);
 check("a wrong cookie", (await call("/api/state", undefined, { cookie: "p5f=" + "0".repeat(32) })).status === 401);
 check("an empty cookie", (await call("/api/state", undefined, { cookie: "p5f=" })).status === 401);
@@ -67,6 +67,19 @@ await call("/api/do", { cmd: "shift", id: s.items[0].id, dir: 1 });
 check("move", (await until((s) => s.items[1]?.remote === "big.bin")) !== null);
 await call("/api/do", { cmd: "cancel", id: s.items[0].id });
 check("cancel", (await until((s) => s.items.length === 1)) !== null);
+
+const after = (more) => call("/api/do", { cmd: "after", ...more });
+r = await call("/api/apps");
+check("the installed apps, by name", JSON.stringify(r.json?.apps) ===
+  JSON.stringify([{ id: "PPSA00002", name: "Astro" }, { id: "CUSA00009", name: "CUSA00009" }, { id: "CUSA00001", name: "First Game" }]));
+check("when finished: launch an app", (await after({ action: 5, title: "CUSA00001", name: "First\tGame" })).json?.ok === 1);
+s = (await call("/api/state")).json;
+check("the choice is in the state", s.after.action === 5 && s.after.title === "CUSA00001" && s.after.name === "First Game" && s.after_in === 0);
+for (const bad of [{ action: 7 }, { action: -1 }, { action: 5, title: "../../x" }, { action: 5 }, { action: 6, item: 999 },
+  { action: 6, item: s.items[0]?.id }])
+  check(`refuse ${JSON.stringify(bad)}`, (await after(bad)).json?.ok === 0);
+await after({ action: 0 });
+check("when finished: nothing again", (await call("/api/state")).json.after.action === 0);
 
 check("a broken request", (await raw("\r\n\r\n\r\n", true)).length === 0);
 check("a request without an end", (await raw("GET / HTTP/1.1\r\nHost", true)).length === 0);

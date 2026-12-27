@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 /* Controller buttons (the bits of the PS5 pad API). */
+#define PAD_R3       0x0004
 #define PAD_OPTIONS  0x0008
 #define PAD_UP       0x0010
 #define PAD_RIGHT    0x0020
