@@ -21,6 +21,7 @@
 
 #define QUEUE_PATH  APP_DIR "/queue.txt"
 #define AFTER_PATH  APP_DIR "/after.txt"
+#define INSTALL_PATH APP_DIR "/install.txt"
 
 /* Seconds since the start (for retry expiry). */
 static uint64_t now_s(void)
@@ -382,7 +383,8 @@ static int count_failure(const char *remote, const char *why)
     pthread_mutex_lock(&lock);
     n = retry_fail(&dl.fails, now_s(), cfg_retry_expire);
     pthread_mutex_unlock(&lock);
-    log_line("retry %d/%d for %s: %s", n, MAX_TRIES, remote, why);
+    if (n <= MAX_TRIES)
+        log_line("retry %d/%d for %s: %s", n, MAX_TRIES, remote, why);
     if (n < MAX_TRIES)
         set_status(ST_INFO, "Retry %d/%d: %s", n, MAX_TRIES, why);
     return n;
@@ -423,6 +425,54 @@ static int download_item(p2f_client *c, const char *remote, char *why, size_t wh
 #define INSTALL_SILENT_MS 180000   /* the console says nothing and reads nothing */
 #define INSTALL_STUCK_MS  1800000  /* it says it works on it, but nothing moves */
 #define INSTALL_LATER 1            /* let the packages behind it go first */
+#define INSTALL_NOT_RESUMED 2      /* the console did not go on with it */
+#define RESUME_HINT_MS    20000    /* tell the user how to make it go on */
+#define RESUME_MS         600000   /* then start it again */
+#define OUTAGE_MS         3600000  /* without a byte from the server */
+
+/*
+ * The install in progress, in INSTALL_PATH. The console keeps what it has
+ * when this program ends (a crash, a restart of the PS5), and reads on when
+ * the package is at the same address again.
+ */
+typedef struct {
+    char content_id[48];
+    uint64_t size, sent;     /* about how far it was */
+    stream_address address;
+    char remote[1024];
+} saved_install;
+
+static void install_save(const saved_install *v)
+{
+    FILE *f = fopen(INSTALL_PATH ".new", "w");
+    int ok;
+    if (!f)
+        return;
+    ok = fprintf(f, "%s\t%llu\t%llu\t%d\t%s\t%s\n", v->content_id, (unsigned long long)v->size,
+                 (unsigned long long)v->sent, v->address.port, v->address.path, v->remote) > 0;
+    if (fclose(f) == 0 && ok)
+        rename(INSTALL_PATH ".new", INSTALL_PATH);
+}
+
+/* Is there one for this file? */
+static int install_saved(const char *remote, saved_install *v)
+{
+    unsigned long long size, sent;
+    FILE *f = fopen(INSTALL_PATH, "r");
+    int n;
+    memset(v, 0, sizeof(*v));
+    if (!f)
+        return 0;
+    n = fscanf(f, "%47[^\t]\t%llu\t%llu\t%d\t%63[^\t]\t%1023[^\n]", v->content_id, &size, &sent,
+               &v->address.port, v->address.path, v->remote);
+    fclose(f);
+    if (n != 6 || strcmp(v->remote, remote) != 0 || v->address.port < 1 ||
+        v->address.port > 65535 || v->address.path[0] != '/' || sent > size)
+        return 0;
+    v->size = size;
+    v->sent = sent;
+    return 1;
+}
 
 static p2f_client *stream_client(void)
 {
@@ -453,31 +503,49 @@ static int installs_waiting(void)
     return n;
 }
 
-static void show_stream(const stream_stats *st)
+/* before: what the console had when this program started. */
+static void show_stream(const stream_stats *st, uint64_t before)
 {
+    uint64_t done = before + st->sent;
     pthread_mutex_lock(&lock);
     memset(&dl.prog, 0, sizeof(dl.prog));
     dl.prog.files_total = 1;
     dl.prog.bytes_total = st->size;
     /* The installer reads a few parts twice. */
-    dl.prog.bytes_done = st->sent < st->size ? st->sent : st->size;
+    dl.prog.bytes_done = done < st->size ? done : st->size;
     pthread_mutex_unlock(&lock);
 }
 
-/* Feed the installer until it is done. */
-static int follow_install(stream *s, const char *remote, char *why, size_t whylen)
+/* Feed the installer until it is done. resumed: it was started before, and
+ * has to go on by itself. */
+static int follow_install(stream *s, saved_install *v, int resumed, char *why, size_t whylen)
 {
     stream_stats st;
-    uint64_t sent = 0, moved = p2f_platform_now_ms(), polled = 0, still;
+    const char *remote = v->remote;
+    uint64_t before = resumed ? v->sent : 0, first, fetched = 0;
+    uint64_t began = p2f_platform_now_ms(), moved = began, answered = began, saved = began;
+    uint64_t sent = 0, polled = 0, still, ms;
     unsigned failures = 0;
-    int state = INSTALL_UNKNOWN, finishing = 0;
+    int state = INSTALL_UNKNOWN, finishing = 0, hinted = 0, all;
+
+    stream_get_stats(s, &st);
+    first = st.sent;
 
     for (;;) {
         os_sleep_us(200000);
         if (dl.cancel)
             return P2F_ERR_ABORT;
         stream_get_stats(s, &st);
-        show_stream(&st);
+        show_stream(&st, before);
+        ms = p2f_platform_now_ms();
+        if (st.fetched != fetched || !st.waiting)
+            answered = ms;
+        fetched = st.fetched;
+        if (st.sent != sent && ms - saved >= 5000) {
+            saved = ms;
+            v->sent = before + st.sent < st.size ? before + st.sent : st.size;
+            install_save(v);
+        }
         if (st.fatal) {
             snprintf(why, whylen, "%s", st.error);
             return P2F_ERR_HTTP;
@@ -485,30 +553,45 @@ static int follow_install(stream *s, const char *remote, char *why, size_t whyle
         if (st.failures != failures) {
             failures = st.failures;
             snprintf(why, whylen, "%s", st.error);
-            if (count_failure(remote, st.error) >= MAX_TRIES)
-                return P2F_ERR_NET;
+            if (count_failure(remote, st.error) >= MAX_TRIES) {
+                /* Giving up would throw away what is installed so far. */
+                if (before + st.sent == 0 || ms - answered > OUTAGE_MS)
+                    return P2F_ERR_NET;
+                set_status(ST_INFO, "The install waits for the server: %s", st.error);
+            }
         }
         /* Waiting for our server is not the installer's fault. */
         if (st.sent != sent || st.waiting)
-            moved = p2f_platform_now_ms();
+            moved = ms;
         sent = st.sent;
-        if (sent >= st.size && !finishing) {
+        all = before + sent >= st.size;
+        if (all && !finishing) {
             finishing = 1;
             set_status(ST_INFO, "The PS5 finishes the install...");
         }
 
-        if (p2f_platform_now_ms() - polled < 1000)
+        if (ms - polled < 1000)
             continue;
-        polled = p2f_platform_now_ms();
-        state = install_poll(sent >= st.size, why, whylen);
+        polled = ms;
+        state = install_poll(all, why, whylen);
         if (state == INSTALL_DONE)
             return P2F_OK;
         if (state == INSTALL_FAILED)
-            return P2F_ERR_IO;
+            return resumed && sent == first ? INSTALL_NOT_RESUMED : P2F_ERR_IO;
+        if (resumed && sent == first && !st.waiting) {
+            if (!hinted && ms - began > RESUME_HINT_MS) {
+                hinted = 1;
+                set_status(ST_INFO, "Resume the game in the PS5's own list of downloads");
+                os_notify("P5F: to go on with the install, resume the game in the PS5's list of downloads");
+            }
+            if (ms - began > RESUME_MS)
+                return INSTALL_NOT_RESUMED;
+            continue;
+        }
         still = polled > moved ? polled - moved : 0;
         if (still < (state == INSTALL_RUNNING ? INSTALL_STUCK_MS : INSTALL_SILENT_MS))
             continue;
-        if (sent >= st.size)
+        if (all)
             snprintf(why, whylen, "the PS5 took it all but did not confirm the install; "
                                   "look for it on the home screen");
         else
@@ -535,12 +618,14 @@ static int install_item(const char *remote, int deferred, char *why, size_t whyl
     p2f_download_opts opts = { on_progress, NULL, 1, 30000, 0 };
     const char *name = strrchr(remote, '/') ? strrchr(remote, '/') + 1 : remote;
     stream_stats st;
+    saved_install v;
+    stream_address address;
     pkg_info pkg;
     stream *s = NULL;
-    int rc, n;
+    int rc, n, resumed = install_saved(remote, &v);
 
     for (;;) {
-        rc = stream_open(&s, stream_client, remote, &opts, why, whylen);
+        rc = stream_open(&s, stream_client, remote, &opts, resumed ? &v.address : NULL, why, whylen);
         if (rc == P2F_OK)
             break;
         if (rc == P2F_ERR_ABORT || !p2f_is_retryable(rc))
@@ -553,7 +638,8 @@ static int install_item(const char *remote, int deferred, char *why, size_t whyl
             return P2F_ERR_ABORT;
     }
     stream_get_stats(s, &st);
-    show_stream(&st);
+    stream_get_address(s, &address);
+    show_stream(&st, resumed ? v.sent : 0);
 
     pkg_stream = s;
     if (pkg_read_info(read_pkg, NULL, st.size, &pkg, why, whylen) != 0) {
@@ -569,13 +655,40 @@ static int install_item(const char *remote, int deferred, char *why, size_t whyl
                  pkg.kind == PKG_GAME ? "game" : pkg.kind == PKG_PATCH ? "update" : "DLC");
         set_status(ST_INFO, "Installing: %s", name);
         note_title(&pkg);
-        if (install_start(stream_url(s), &pkg, name, cancelled, why, whylen) != 0) {
-            rc = dl.cancel ? P2F_ERR_ABORT : P2F_ERR_IO;
-        } else {
-            rc = follow_install(s, remote, why, whylen);
-            if (rc != P2F_OK)
-                install_cancel();
+        rc = INSTALL_NOT_RESUMED;
+        if (resumed) {
+            char state[200] = "the package or its address changed";
+            resumed = v.size == st.size && strcmp(v.content_id, pkg.content_id) == 0 &&
+                      v.address.port == address.port && strcmp(v.address.path, address.path) == 0 &&
+                      install_resume(&pkg, state, sizeof(state)) == 0;
+            log_line("%s %s from %d%% (%s)", resumed ? "go on with" : "cannot go on with", remote,
+                     v.size ? (int)(v.sent * 100 / v.size) : 0, state);
+            if (resumed) {
+                rc = follow_install(s, &v, 1, why, whylen);
+                if (rc != P2F_OK)
+                    install_cancel();
+                if (rc == INSTALL_NOT_RESUMED) {
+                    log_line("the PS5 did not go on, starting again: %s", remote);
+                    why[0] = '\0';
+                }
+            }
         }
+        if (rc == INSTALL_NOT_RESUMED) {
+            memset(&v, 0, sizeof(v));
+            snprintf(v.content_id, sizeof(v.content_id), "%s", pkg.content_id);
+            snprintf(v.remote, sizeof(v.remote), "%s", remote);
+            v.size = st.size;
+            v.address = address;
+            if (install_start(stream_url(s), &pkg, name, cancelled, why, whylen) != 0) {
+                rc = dl.cancel ? P2F_ERR_ABORT : P2F_ERR_IO;
+            } else {
+                install_save(&v);
+                rc = follow_install(s, &v, 0, why, whylen);
+                if (rc != P2F_OK)
+                    install_cancel();
+            }
+        }
+        remove(INSTALL_PATH);
     }
     stream_close(s);
     return rc;

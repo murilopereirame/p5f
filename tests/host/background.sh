@@ -198,6 +198,50 @@ quit
 S
 check "a crashed background part is started again" cmp "$T/root/big.bin" "$T/dl2/big.bin"
 
+# 5b. It crashes in an install: the console goes on where it was.
+reset
+stop_bg
+export INSTALL_KEEPS=1
+loader elfldr
+server X=1
+app <<S
+wait 300
+press r2
+log install pkgs/game.pkg
+quit
+S
+OLD=$(bg_pid)
+for _ in $(seq 100); do [ "$(stat -c %s "$INSTALL_DIR/$GAME.pkg.tmp" 2>/dev/null || echo 0)" -gt 9000000 ] && break; sleep 0.02; done
+kill -SEGV "$OLD"
+app <<S
+log done pkgs/game.pkg
+quit
+S
+check "an install survives a crash" cmp "$T/root/pkgs/game.pkg" "$INSTALL_DIR/$GAME.pkg"
+check "the crash is in the log" grep -q "^background: crashed, signal 11 at main" "$DATA/p5f.log"
+check "the console was asked only once" [ "$(grep -c "^INSTALL " "$T/background.log")" = 1 ]
+check "it went on from the middle" grep -qE "^[1-9][0-9]{6,}-" "$INSTALL_DIR/$GAME.pkg.again"
+check "nothing is left of it" [ ! -e "$DATA/install.txt" ]
+
+# 5c. The console has lost the install: it starts again.
+reset
+app <<S
+wait 300
+press r2
+log install pkgs/game.pkg
+quit
+S
+kill -9 "$(bg_pid)" "$(cat "$INSTALL_DIR/$GAME.pkg.job")"
+app <<S
+log done pkgs/game.pkg
+quit
+S
+check "an install that the console lost starts again" cmp "$T/root/pkgs/game.pkg" "$INSTALL_DIR/$GAME.pkg"
+check "the log says so" grep -qE "^(cannot go on with|the PS5 did not go on)" "$DATA/p5f.log"
+unset INSTALL_KEEPS
+stop_bg
+loader elfldr
+
 # 6. Nobody else gets in.
 node -e '
 const s = require("net").connect(+process.argv[1], "127.0.0.1", () => {

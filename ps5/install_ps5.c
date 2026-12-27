@@ -103,6 +103,7 @@ static struct {
     int started;   /* the console said that it works on it */
     int all_there;
     int errors;
+    int resumed;   /* by install_resume, and the console has not read on yet */
 } now;
 
 static void *call_thread(void *arg)
@@ -177,33 +178,64 @@ static int nothing(const install_state *st)
     return !st->state[0] || strcmp(st->state, "none") == 0;
 }
 
+static int get_state(install_state *st)
+{
+    int rc = -1;
+    memset(st, 0, sizeof(*st));
+    if (now.patch && util_patch_status)
+        rc = util_patch_status(now.content_id, st);
+    st->state[sizeof(st->state) - 1] = '\0';
+    if (rc != 0 || nothing(st)) {
+        memset(st, 0, sizeof(*st));
+        rc = util_status(now.content_id, st);
+        st->state[sizeof(st->state) - 1] = '\0';
+    }
+    return rc;
+}
+
+int install_resume(const pkg_info *pkg, char *state, size_t len)
+{
+    static install_state st;
+    int rc;
+
+    memset(&now, 0, sizeof(now));
+    if ((rc = load_library()) != 0) {
+        snprintf(state, len, "no installer (error %08x)", (unsigned)rc);
+        return -1;
+    }
+    snprintf(now.content_id, sizeof(now.content_id), "%s", pkg->content_id);
+    now.patch = pkg->kind == PKG_PATCH;
+    rc = get_state(&st);
+    snprintf(state, len, "rc %08x, \"%s\", %llu of %llu, error %08x", (unsigned)rc, st.state,
+             (unsigned long long)st.downloaded, (unsigned long long)st.total, (unsigned)st.error);
+    if (rc != 0 || nothing(&st) || st.total == 0 || st.downloaded >= st.total) {
+        now.content_id[0] = '\0';
+        return -1;
+    }
+    now.started = now.resumed = 1;
+    return 0;
+}
+
 int install_poll(int all_read, char *err, size_t errlen)
 {
     static install_state st;
-    int rc = -1, there;
+    int rc = get_state(&st), there;
 
-    memset(&st, 0, sizeof(st));
-    if (now.patch && util_patch_status)
-        rc = util_patch_status(now.content_id, &st);
-    st.state[sizeof(st.state) - 1] = '\0';
-    if (rc != 0 || nothing(&st)) {
-        memset(&st, 0, sizeof(st));
-        rc = util_status(now.content_id, &st);
-        st.state[sizeof(st.state) - 1] = '\0';
-    }
     if (rc != 0)
         return INSTALL_UNKNOWN;
     if (nothing(&st))  /* off the list again after it was complete */
         return now.all_there ? INSTALL_DONE : INSTALL_UNKNOWN;
 
     if (strcmp(st.state, "error") == 0) {
-        /* The first answers can be about an earlier try. */
-        if (++now.errors < 3)
+        /* The first answers can be about an earlier try. After our restart
+         * the error is that it lost us: it goes away when the console, or
+         * the user in its download list, tries again. */
+        if (now.resumed || ++now.errors < 3)
             return INSTALL_UNKNOWN;
         snprintf(err, errlen, "the PS5 reports error %08x", (unsigned)st.error);
         return INSTALL_FAILED;
     }
-    now.errors = 0;
+    now.errors = now.resumed = 0;
     /* "playable" comes long before the end of a game that can start early. */
     there = st.total > 0 && st.downloaded >= st.total;
     if (!(st.copy_only && st.copy_percent < 100) &&

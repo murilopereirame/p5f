@@ -126,6 +126,7 @@ deploy: $(APPDIR)/eboot.elf $(APPDIR)/sce_sys/icon0.png
 test:
 	$(MAKE) -C tests/retry
 	$(MAKE) -C tests/tile
+	$(MAKE) -C tests/stream
 	tests/host/run.sh
 	tests/host/background.sh
 

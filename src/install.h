@@ -18,6 +18,12 @@
 int install_start(const char *url, const pkg_info *pkg, const char *name,
                   int (*stop)(void), char *err, size_t errlen);
 
+/* Go on with an install that an earlier run of this program started, from
+ * the same url. The console reads on from where it was. Returns 0 if it still
+ * has the install and it is not finished. state gets the console's own words
+ * about it, for the log. */
+int install_resume(const pkg_info *pkg, char *state, size_t len);
+
 enum {
     INSTALL_UNKNOWN,  /* the console says nothing about it */
     INSTALL_RUNNING,

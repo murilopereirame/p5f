@@ -135,9 +135,12 @@ it. The `.pkg` is never saved, so only the installed game takes space.
   this way; download them.
 - The installer gets its data from the
   [background part](#in-the-background), so you can close the app or play.
-- A dropped connection is retried while the installer waits. An install
-  cannot be paused, and one that was interrupted (the PS5 was
-  turned off or went to rest mode) starts again from the beginning.
+- A dropped connection is retried while the installer waits, for up to an hour
+  once the install has begun.
+- An install cannot be paused. One that was interrupted (the PS5 was turned
+  off or went to rest mode) goes on when the background part runs again, if the
+  PS5 still has it. If nothing moves, resume the game in the PS5's own list of
+  downloads. After 10 minutes without that it starts from the beginning.
 - Every piece is checked before the installer gets it (SHA-1 of the encrypted
   piece, from the server's torrent).
 - The server must be a version that sends piece hashes (any with download
@@ -161,7 +164,7 @@ done.
 - If neither loader answers, the app does the work itself, and says so: keep
   it open then.
 - Rest mode stops everything. A download goes on after waking up; an install
-  starts again.
+  goes on if the PS5 kept it, or else starts again.
 - To stop the work, pause or cancel the items in the queue.
 - The top of the P5F screen says if it works: "Backend running", "Backend not
   answering", or "No backend, keep P5F open".
