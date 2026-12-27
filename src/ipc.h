@@ -10,6 +10,7 @@
  *   state                           -> everything in q_state, and wg / wg_up
  *   push     {remote, size, install}-> {ok}
  *   toggle, cancel, next {id}; shift {id, dir}; clear; pause; status {kind, text}
+ *   after    {action, item, title, name} -> {ok}: when the queue is finished
  *   quit                            -> {ok}: 0 during an install
  *   resolve  {host}                 -> {addrs} or {pass} or {error}
  *   connect  {addr, port, timeout}  -> {ok}, and from then on the connection

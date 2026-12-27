@@ -21,6 +21,7 @@
 #include "listener.h"
 #include "os.h"
 #include "p2f_platform.h"
+#include "titles.h"
 #include "web.h"
 #include "wg_tunnel.h"
 
@@ -396,6 +397,28 @@ static void list(const request *r)
     respond_json(r->fd, "200 OK", "", o);
 }
 
+/* What is installed on the console. */
+static void apps(const request *r)
+{
+    title *t;
+    int i, n = titles_read(&t, NULL);
+    cJSON *o, *all;
+    if (n < 0) {
+        respond_error(r->fd, "502 Bad Gateway", "The PS5 does not show its apps.");
+        return;
+    }
+    o = cJSON_CreateObject();
+    all = cJSON_AddArrayToObject(o, "apps");
+    for (i = 0; i < n; i++) {
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddStringToObject(x, "id", t[i].id);
+        cJSON_AddStringToObject(x, "name", t[i].name);
+        cJSON_AddItemToArray(all, x);
+    }
+    free(t);
+    respond_json(r->fd, "200 OK", "", o);
+}
+
 static void change(const request *r, const cJSON *msg)
 {
     const char *cmd = ipc_str(msg, "cmd"), *remote = ipc_str(msg, "remote");
@@ -436,6 +459,8 @@ static void api(const request *r, const char *what)
         state(r);
     else if (!post && strcmp(what, "list") == 0)
         list(r);
+    else if (!post && strcmp(what, "apps") == 0)
+        apps(r);
     else
         respond_error(r->fd, "404 Not Found", "Nothing here.");
     cJSON_Delete(msg);

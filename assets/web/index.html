@@ -20,7 +20,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 500 16px/1.45
 h1, h2, p, ul { margin: 0; padding: 0; }
 h1 { font-size: 24px; }
 h2 { font-size: 22px; }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { min-height: 44px; border: 0; border-radius: 10px; padding: 0 16px; background: var(--raised);
   font-weight: 700; cursor: pointer; }
 button:hover { filter: brightness(1.15); }
@@ -56,6 +56,15 @@ section > .head h2 { margin-right: auto; }
 #status { overflow-wrap: anywhere; flex: 1 1 260px; }
 
 ul { list-style: none; }
+select { min-height: 44px; border: 0; border-radius: 10px; padding: 0 12px; background: var(--raised);
+  font-weight: 700; max-width: 100%; }
+.after { padding: 4px 0 14px; }
+.after select { flex: 0 1 auto; }
+#soon { grid-column: 1 / -1; background: var(--warn); color: var(--bg); border-radius: 18px; padding: 14px 24px;
+  font-weight: 700; }
+#soon p { flex: 1 1 260px; overflow-wrap: anywhere; }
+#soon button { background: var(--bg); color: var(--text); }
+
 li { border-top: 1px solid var(--raised); padding: 12px 0; display: flex; flex-wrap: wrap; align-items: center;
   gap: 8px 12px; }
 li .what { flex: 1 1 200px; overflow-wrap: anywhere; }
@@ -79,7 +88,7 @@ nav { display: none; }
 
 @media (max-width: 760px) {
   main { display: block; }
-  #now { margin-bottom: 8px; }
+  #now, #soon { margin-bottom: 8px; }
   nav { display: flex; gap: 8px; margin: 12px 0 4px; }
   nav button { flex: 1; }
   nav button[aria-pressed=true] { background: var(--text); color: var(--bg); }
@@ -108,6 +117,7 @@ nav { display: none; }
       <button id="logout" class="quiet">Log out</button></div>
   </header>
   <main>
+    <div id="soon" class="row" role="alert" hidden><p id="soon-text"></p><button id="soon-stop">Do nothing</button></div>
     <div id="now">
       <p class="name" id="now-name"></p>
       <div id="now-work">
@@ -120,6 +130,9 @@ nav { display: none; }
     <nav><button id="tab-queue">Queue</button><button id="tab-files">Files</button></nav>
     <section id="queue">
       <div class="head"><h2 id="queue-title">Queue</h2><button id="clear" class="quiet">Clear finished</button></div>
+      <div class="row after"><label for="after">When finished</label>
+        <select id="after"></select>
+        <select id="after-what" aria-label="What to launch" hidden></select></div>
       <ul id="items"></ul>
     </section>
     <section id="files">
@@ -263,6 +276,7 @@ function show(s) {
     $("status").className = s.status_kind === 3 ? "err" : "dim";
   }
 
+  showAfter(s);
   const n = s.items.length;
   $("queue-title").textContent = n ? `Queue, ${n} item${n === 1 ? "" : "s"}` : "Queue";
   $("tab-queue").textContent = n ? `Queue ${n}` : "Queue";
@@ -308,6 +322,60 @@ function cancel(q) {
 $("clear").onclick = () => act("clear");
 $("now-pause").onclick = () => act("pause");
 $("now-cancel").onclick = () => { const q = state?.items.find((q) => q.id === state.id); if (q) cancel(q); };
+
+/* ---- When the queue is finished ---- */
+const APP = 5, ITEM = 6;   // after.h
+const AFTER = [["Do nothing", ""], ["Exit P5F", "P5F closes"], ["Enter rest mode", "The PS5 enters rest mode"],
+  ["Turn off", "The PS5 turns off"], ["Restart", "The PS5 restarts"], ["Launch an app", ""],
+  ["Launch from the queue", ""]];
+let picking = 0, apps = null, afterShown = "";   // picking: APP or ITEM is chosen, but not yet what to start
+$("after").append(...AFTER.map(([text], i) => el("option", { value: i, textContent: text })));
+
+function showAfter(s) {
+  const a = s.after, soon = s.after_in > 0;
+  $("soon").hidden = !soon;
+  if (soon) $("soon-text").textContent = `The queue is finished. ${AFTER[a.action][1] || a.name + " starts"} in ${s.after_in} s.`;
+  const kind = picking || a.action, now = picking && picking !== a.action ? "" : kind === APP ? a.title : String(a.item);
+  let list = kind === APP ? (apps || []).map((t) => [t.id, t.name]) : kind === ITEM ?
+    s.items.filter((q) => q.install && q.state !== FAILED).map((q) => [String(q.id), base(q.remote)]) : [];
+  if (now && now !== "0" && !list.some(([id]) => id === now)) list = [[now, a.name], ...list];
+  /* Leave it alone while it is open and nothing changed. */
+  const key = JSON.stringify([kind, now, list, !apps]);
+  if (key === afterShown) return;
+  afterShown = key;
+  $("after").value = kind;
+  $("after-what").hidden = kind !== APP && kind !== ITEM;
+  const none = kind === APP && !apps ? "Loading..." : list.length ? "Choose..." : kind === APP ? "No apps found" : "No installs in the queue";
+  $("after-what").replaceChildren(...(now && now !== "0" ? [] : [el("option", { value: "", textContent: none })]),
+    ...list.map(([value, textContent]) => el("option", { value, textContent })));
+  $("after-what").value = now === "0" ? "" : now;
+  if (kind === APP && !apps) loadApps();
+}
+async function loadApps() {
+  try { apps = (await api("apps")).apps; }
+  catch (x) { if (x instanceof LoggedOut) return; apps = []; say(x.name === "TypeError" ? "The PS5 does not answer." : x.message); }
+  if (state) showAfter(state);
+}
+async function setAfter(more) {
+  const r = await act("after", more);
+  if (r && !r.ok) say("That cannot be started when the queue is finished.");
+  picking = 0;
+  afterShown = "";
+  if (state) showAfter(state);
+}
+$("after").onchange = (e) => {
+  const action = +e.target.value;
+  if (action !== APP && action !== ITEM) { setAfter({ action }); return; }
+  picking = action;
+  apps = null;
+  if (state) showAfter(state);
+};
+$("after-what").onchange = (e) => {
+  const id = e.target.value, name = e.target.selectedOptions[0].textContent;
+  if (!id) return;
+  setAfter(+$("after").value === APP ? { action: APP, title: id, name } : { action: ITEM, item: +id, name });
+};
+$("soon-stop").onclick = () => setAfter({ action: 0 });
 
 /* ---- The files ---- */
 const order = (a, b) => b.dir - a.dir || a.name.localeCompare(b.name, undefined, { sensitivity: "base" });

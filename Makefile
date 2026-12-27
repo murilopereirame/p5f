@@ -33,8 +33,8 @@ P2F_DEFS    := -DMBEDTLS_CONFIG_FILE='"p2f_mbedtls_config.h"' \
                -DP2F_VERSION='"$(shell cat $(P2FLIB)/VERSION 2>/dev/null)"'
 
 # In both programs: the app and its background part.
-BOTH_SRC    := src/config.c src/engine.c src/ipc.c src/pkg.c src/retry.c src/stream.c \
-               ps5/install_ps5.c ps5/platform_ps5.c ps5/system_ps5.c $(WG_SRC)
+BOTH_SRC    := src/after.c src/config.c src/engine.c src/ipc.c src/pkg.c src/retry.c src/stream.c src/titles.c \
+               ps5/install_ps5.c ps5/platform_ps5.c ps5/power_ps5.c ps5/system_ps5.c $(WG_SRC)
 APP_SRC     := src/app.c src/backend.c src/fonts.c src/gfx.c src/launch.c src/meta.c \
                ps5/os_ps5.c ps5/tile.c
 BOTH_OBJS   := $(patsubst %.c,$(BUILD)/%.o,$(BOTH_SRC))

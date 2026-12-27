@@ -32,6 +32,7 @@ void backend_make_next(int id);
 int backend_shift(int id, int dir);
 void backend_clear_done(void);
 void backend_pause_active(void);
+int backend_after(int action, int item, const char *title_id, const char *name);
 void backend_status(int kind, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
 /* For the app's own connections to the server: through the WireGuard tunnel,

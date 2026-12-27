@@ -14,11 +14,13 @@
 #include "os.h"
 #include "p2f_platform.h"
 #include "pkg.h"
+#include "power.h"
 #include "retry.h"
 #include "stream.h"
 #include "wg_tunnel.h"
 
 #define QUEUE_PATH  APP_DIR "/queue.txt"
+#define AFTER_PATH  APP_DIR "/after.txt"
 
 /* Seconds since the start (for retry expiry). */
 static uint64_t now_s(void)
@@ -53,6 +55,15 @@ static struct {
     char status[512];
     int status_kind;
 } dl;
+
+/* What to do when the queue is finished. */
+static struct {
+    after_choice what;
+    int worked;          /* an item came to its end since that was chosen */
+    uint64_t at;         /* when it happens; 0: the queue is not finished */
+    int exits;
+    int in_app;
+} after;
 
 /* All q_* helpers below run with `lock` held. */
 
@@ -171,6 +182,16 @@ static void q_load(void)
     fclose(f);
 }
 
+/* Set, save and start to wait for it. NULL: nothing. */
+static void after_set(const after_choice *c)
+{
+    static const after_choice nothing;
+    after.what = c ? *c : nothing;
+    after.worked = 0;
+    after.at = 0;
+    after_save(AFTER_PATH, &after.what);
+}
+
 /* ---- Queue actions ---------------------------------------- */
 
 int engine_push(const char *remote, int64_t size, int install)
@@ -226,6 +247,9 @@ void engine_cancel(int id)
             dl.cancel = 1;
         q_remove_at(i);
         q_save();
+        /* It was to be started at the end, and is not installed. */
+        if (after.what.action == AFTER_ITEM && after.what.item == id && !after.what.title_id[0])
+            after_set(NULL);
     }
     pthread_mutex_unlock(&lock);
 }
@@ -285,6 +309,37 @@ void engine_pause_active(void)
     pthread_mutex_unlock(&lock);
     if (id)
         engine_toggle(id);
+}
+
+int engine_after(int action, int item, const char *title_id, const char *name)
+{
+    after_choice c;
+    int i, ok = action >= AFTER_NOTHING && action < AFTER_COUNT;
+
+    memset(&c, 0, sizeof(c));
+    c.action = action;
+    if (action == AFTER_APP) {
+        ok = after_good_title(title_id);
+        snprintf(c.title_id, sizeof(c.title_id), "%.9s", title_id);
+        after_set_name(&c, name[0] ? name : title_id);
+    }
+    pthread_mutex_lock(&lock);
+    if (action == AFTER_ITEM) {
+        i = q_find(item);
+        ok = i >= 0 && queue[i].install && queue[i].state != Q_FAILED;
+        if (ok) {
+            const char *slash = strrchr(queue[i].remote, '/');
+            c.item = item;
+            snprintf(c.remote, sizeof(c.remote), "%s", queue[i].remote);
+            after_set_name(&c, name[0] ? name : slash ? slash + 1 : c.remote);
+            if (queue[i].state == Q_DONE)
+                snprintf(c.title_id, sizeof(c.title_id), "%s", queue[i].title_id);
+        }
+    }
+    if (ok)
+        after_set(&c);
+    pthread_mutex_unlock(&lock);
+    return ok;
 }
 
 /* ---- Download worker -------------------------------------------------- */
@@ -462,6 +517,19 @@ static int follow_install(stream *s, const char *remote, char *why, size_t whyle
     }
 }
 
+/* Remember what the item in progress installs. */
+static void note_title(const pkg_info *pkg)
+{
+    char id[10];
+    int i;
+    pkg_title_id(pkg, id);
+    pthread_mutex_lock(&lock);
+    i = q_find(dl.id);
+    if (i >= 0 && after_good_title(id))
+        snprintf(queue[i].title_id, sizeof(queue[i].title_id), "%s", id);
+    pthread_mutex_unlock(&lock);
+}
+
 static int install_item(const char *remote, int deferred, char *why, size_t whylen)
 {
     p2f_download_opts opts = { on_progress, NULL, 1, 30000, 0 };
@@ -500,6 +568,7 @@ static int install_item(const char *remote, int deferred, char *why, size_t whyl
         log_line("install %s: %s, %s %s", remote, pkg.content_id, pkg.ps5 ? "PS5" : "PS4",
                  pkg.kind == PKG_GAME ? "game" : pkg.kind == PKG_PATCH ? "update" : "DLC");
         set_status(ST_INFO, "Installing: %s", name);
+        note_title(&pkg);
         if (install_start(stream_url(s), &pkg, name, cancelled, why, whylen) != 0) {
             rc = dl.cancel ? P2F_ERR_ABORT : P2F_ERR_IO;
         } else {
@@ -566,6 +635,11 @@ static void *worker(void *arg)
             } else if (rc == P2F_OK) {
                 q->state = Q_DONE;
                 q->done = q->total = dl.prog.bytes_total;
+                after.worked = 1;
+                if (after.what.action == AFTER_ITEM && after.what.item == id) {
+                    snprintf(after.what.title_id, sizeof(after.what.title_id), "%s", q->title_id);
+                    after_save(AFTER_PATH, &after.what);
+                }
             } else if (rc == P2F_ERR_ABORT) {
                 /* Paused from the UI (or resumed again already). */
                 if (q->state == Q_ACTIVE)
@@ -574,6 +648,7 @@ static void *worker(void *arg)
                 q->total = dl.prog.bytes_total;
             } else {
                 q->state = Q_FAILED;
+                after.worked = 1;
                 q->done = dl.prog.bytes_done;
                 q->total = dl.prog.bytes_total;
                 snprintf(q->note, sizeof(q->note), "%s", why);
@@ -613,9 +688,138 @@ static void *worker(void *arg)
     return NULL;
 }
 
+/* ---- When the queue is finished ------------------------------------------ */
+
+/* Nothing is left to do. A paused item is; a failed one is not. */
+static int queue_finished(void)
+{
+    int i;
+    for (i = 0; i < q_count; i++)
+        if (queue[i].state != Q_DONE && queue[i].state != Q_FAILED)
+            return 0;
+    return !dl.active;
+}
+
+static void tell(int kind, const char *text)
+{
+    set_status(kind, "%s", text);
+    os_notify(text);
+    log_line("finished: %s", text);
+}
+
+/* Ask the app to close. */
+static void close_app(void)
+{
+    pthread_mutex_lock(&lock);
+    after.exits++;
+    pthread_mutex_unlock(&lock);
+}
+
+static void launch(const after_choice *c)
+{
+    char why[200], msg[500];
+    int i;
+
+    if (!after.in_app) {
+        /* P5F makes place. What is open then is a game, with progress that
+         * may not be saved: leave it. */
+        close_app();
+        for (i = 0; i < 50 && power_app_open(); i++)
+            os_sleep_us(200000);
+        if (i == 50) {
+            snprintf(msg, sizeof(msg), "%s was not started: another game or app is open", c->name);
+            tell(ST_WARN, msg);
+            return;
+        }
+    }
+    if (power_launch(c->title_id, why, sizeof(why)) != 0) {
+        snprintf(msg, sizeof(msg), "%s was not started: %s", c->name, why);
+        tell(ST_ERROR, msg);
+        return;
+    }
+    snprintf(msg, sizeof(msg), "Started %s", c->name);
+    set_status(ST_OK, "%s", msg);
+    log_line("finished: %s", msg);
+    if (after.in_app)
+        close_app();
+}
+
+static void do_after(const after_choice *c)
+{
+    char why[200], msg[300];
+    int what = c->action == AFTER_REST ? POWER_REST : c->action == AFTER_OFF ? POWER_OFF : POWER_RESTART;
+
+    log_line("finished: do %d %s", c->action, c->title_id);
+    if (c->action == AFTER_EXIT) {
+        close_app();
+    } else if (c->action == AFTER_APP || c->action == AFTER_ITEM) {
+        launch(c);
+    } else if (power_set(what, why, sizeof(why)) != 0) {
+        snprintf(msg, sizeof(msg), "The PS5 did not %s: %s", what == POWER_REST ? "enter rest mode" :
+                 what == POWER_OFF ? "turn off" : "restart", why);
+        tell(ST_ERROR, msg);
+    }
+}
+
+/* Waits for the end of the queue. What was chosen happens once. */
+static void *finisher(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        after_choice c;
+        char msg[300], text[200];
+        int go = 0, begin = 0, counting;
+
+        os_sleep_us(200000);
+        pthread_mutex_lock(&lock);
+        c = after.what;
+        if (c.action == AFTER_NOTHING || !after.worked || !queue_finished()) {
+            after.at = 0;   /* also when something was added in time */
+        } else if (c.action == AFTER_ITEM && !c.title_id[0]) {
+            after_set(NULL);
+            pthread_mutex_unlock(&lock);
+            snprintf(msg, sizeof(msg), "%s was not installed, so nothing is started", c.name);
+            tell(ST_WARN, msg);
+            continue;
+        } else if (!after.at) {
+            after.at = os_now_us() + AFTER_DELAY * (uint64_t)1000000;
+            begin = 1;
+        } else if (os_now_us() >= after.at) {
+            after_set(NULL);   /* first: it must not happen again at the next start */
+            go = 1;
+        }
+        counting = after.at != 0;
+        pthread_mutex_unlock(&lock);
+
+        if (counting)
+            os_keep_awake();
+        if (begin) {
+            after_sentence(&c, "P5F", "PS5", text, sizeof(text));
+            snprintf(msg, sizeof(msg), "The queue is finished. %s in %d seconds.", text, AFTER_DELAY);
+            tell(ST_INFO, msg);
+        }
+        if (go)
+            do_after(&c);
+    }
+    return NULL;
+}
+
+static void after_restore(void)
+{
+    int i;
+    after_load(AFTER_PATH, &after.what);
+    if (after.what.action != AFTER_ITEM || after.what.title_id[0])
+        return;
+    for (i = 0; i < q_count; i++)
+        if (queue[i].install && strcmp(queue[i].remote, after.what.remote) == 0)
+            after.what.item = queue[i].id;
+    if (!after.what.item)
+        after_set(NULL);
+}
+
 /* ---- For the app -------------------------------------------------------- */
 
-const char *engine_start(void)
+const char *engine_start(int in_app)
 {
     static char why[512];
     pthread_attr_t attr;
@@ -636,11 +840,15 @@ const char *engine_start(void)
     }
     pthread_mutex_lock(&lock);
     q_load();
+    after_restore();
+    after.in_app = in_app;
     pthread_mutex_unlock(&lock);
     /* TLS and path buffers need more than a small default stack. */
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, 1024 * 1024);
     rc = pthread_create(&th, &attr, worker, NULL);
+    if (rc == 0)
+        rc = pthread_create(&th, &attr, finisher, NULL);
     pthread_attr_destroy(&attr);
     return rc == 0 ? NULL : "The download thread could not start. Restart the PS5.";
 }
@@ -657,6 +865,9 @@ void engine_get(q_state *out)
     snprintf(out->name, sizeof(out->name), "%s", dl.name);
     snprintf(out->status, sizeof(out->status), "%s", dl.status);
     out->status_kind = dl.status_kind;
+    out->after = after.what;
+    out->after_in = after.at > os_now_us() ? (int)((after.at - os_now_us() + 999999) / 1000000) : after.at != 0;
+    out->exits = after.exits;
     out->n = q_count;
     memcpy(out->items, queue, (size_t)q_count * sizeof(queue[0]));
     pthread_mutex_unlock(&lock);

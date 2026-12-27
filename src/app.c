@@ -15,7 +15,8 @@
  *   auto_install = 1                    (optional: X on a .pkg installs it
  *                                        instead of downloading it)
  *
- * Controls (L1 / R1 switch between the file list and the queue):
+ * Controls (L1 / R1 switch between the file list and the queue, R3 opens the
+ * menu of what to do when the queue is finished):
  *   Files:  Up/Down move   Left/Right page   X open folder / queue file
  *           Triangle queue this folder   O parent folder
  *           Square pause the current download   Options refresh
@@ -30,6 +31,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include "after.h"
 #include "backend.h"
 #include "config.h"
 #include "gfx.h"
@@ -38,6 +40,7 @@
 #include "p2f.h"
 #include "pkg.h"
 #include "os.h"
+#include "titles.h"
 
 #define CONFIG_PATH APP_DIR "/config.ini"
 #define ROWS        7      /* in the file list */
@@ -220,6 +223,8 @@ static void install_entry(const char *path, const p2f_entry *e)
 /* ---- Drawing ---------------------------------------------------------- */
 
 #define APP_NAME  "P5F"
+#define CONSOLE   "PS5"
+#define OWN_TITLE NULL            /* P5F is not an installed app */
 #define THIS_PS5  1               /* say so when a package is for the other console */
 
 #define LIST_X    96
@@ -516,12 +521,11 @@ static void draw_queue(void)
         gfx_text(LIST_X + 24, ROW_Y + 22, 31, GFX_MEDIUM, C_DIM, "The queue is empty.", 0);
         return;
     }
-    snprintf(buf, sizeof(buf), "%d item%s, %d waiting", snap_n, snap_n == 1 ? "" : "s", scr.pending);
+    if (snap_n > QROWS)
+        snprintf(buf, sizeof(buf), "%d of %d, %d waiting", qsel + 1, snap_n, scr.pending);
+    else
+        snprintf(buf, sizeof(buf), "%d item%s, %d waiting", snap_n, snap_n == 1 ? "" : "s", scr.pending);
     gfx_text(LIST_X + 24, TOP_Y, 27, GFX_MEDIUM, C_DIM, buf, 0);
-    if (snap_n > QROWS) {
-        snprintf(buf, sizeof(buf), "%d of %d", qsel + 1, snap_n);
-        gfx_text_right(LIST_X + LIST_W - 24, TOP_Y, 27, GFX_MEDIUM, C_DIM, buf, 0);
-    }
     for (i = 0; i < QROWS && qtop + i < snap_n; i++) {
         const q_item *q = &snap[qtop + i];
         const meta *m = meta_find(q->remote, q->size);
@@ -744,6 +748,198 @@ static void draw_queue_panel(void)
                       "Keep " APP_NAME " open. If you leave, this install starts again from zero.", 2, 1);
 }
 
+/* ---- When the queue is finished ---- */
+
+/* The menu: what to do, and for the last two, what to start. */
+enum { MENU_CLOSED, MENU_AFTER, MENU_APPS, MENU_ITEMS };
+#define MENU_ROWS 8
+#define MENU_W    700
+#define MENU_ROW  62
+
+static struct {
+    int open, sel, top, n;
+    title *apps;
+    int n_apps;             /* -1: the console does not show them */
+    int items[MAX_QUEUE];   /* their ids in the queue */
+} menu;
+
+static void open_menu(int which)
+{
+    int i;
+    menu.open = which;
+    menu.sel = menu.top = menu.n = 0;
+    if (which == MENU_AFTER) {
+        menu.n = AFTER_COUNT;
+        menu.sel = cur.after.action;
+    } else if (which == MENU_APPS) {
+        free(menu.apps);
+        menu.n_apps = titles_read(&menu.apps, OWN_TITLE);
+        menu.n = menu.n_apps > 0 ? menu.n_apps : 0;
+        for (i = 0; i < menu.n && cur.after.action == AFTER_APP; i++)
+            if (strcmp(menu.apps[i].id, cur.after.title_id) == 0)
+                menu.sel = i;
+    } else if (which == MENU_ITEMS) {
+        for (i = 0; i < snap_n; i++) {
+            if (!snap[i].install || snap[i].state == Q_FAILED)
+                continue;
+            if (cur.after.action == AFTER_ITEM && snap[i].id == cur.after.item)
+                menu.sel = menu.n;
+            menu.items[menu.n++] = snap[i].id;
+        }
+    }
+}
+
+static const q_item *by_id(int id)
+{
+    int i;
+    for (i = 0; i < snap_n; i++)
+        if (snap[i].id == id)
+            return &snap[i];
+    return NULL;
+}
+
+/* The name of an item of the queue. Call it between meta_lock and _unlock. */
+static const char *item_name(const q_item *q)
+{
+    static char sub[128];
+    return q ? describe(q->remote, q->size, meta_find(q->remote, q->size), sub, sizeof(sub)) :
+               "No longer in the queue";
+}
+
+static void choose(int action, int item, const char *title_id, const char *name)
+{
+    int rc = backend_after(action, item, title_id, name);
+    if (rc == 0)
+        backend_status(ST_WARN, "That cannot be started when the queue is finished");
+    menu.open = MENU_CLOSED;
+}
+
+static void menu_buttons(unsigned pressed)
+{
+    if (pressed & (PAD_CIRCLE | PAD_R3)) {
+        open_menu(menu.open == MENU_AFTER || (pressed & PAD_R3) ? MENU_CLOSED : MENU_AFTER);
+        return;
+    }
+    if (menu.n == 0)
+        return;
+    if (pressed & PAD_UP)
+        menu.sel = menu.sel > 0 ? menu.sel - 1 : menu.n - 1;
+    if (pressed & PAD_DOWN)
+        menu.sel = menu.sel < menu.n - 1 ? menu.sel + 1 : 0;
+    if (pressed & PAD_LEFT)
+        menu.sel = menu.sel - MENU_ROWS < 0 ? 0 : menu.sel - MENU_ROWS;
+    if (pressed & PAD_RIGHT)
+        menu.sel = menu.sel + MENU_ROWS >= menu.n ? menu.n - 1 : menu.sel + MENU_ROWS;
+    if (!(pressed & PAD_CROSS))
+        return;
+    if (menu.open == MENU_APPS) {
+        choose(AFTER_APP, 0, menu.apps[menu.sel].id, menu.apps[menu.sel].name);
+    } else if (menu.open == MENU_ITEMS) {
+        char name[160];
+        meta_lock();
+        snprintf(name, sizeof(name), "%s", item_name(by_id(menu.items[menu.sel])));
+        meta_unlock();
+        choose(AFTER_ITEM, menu.items[menu.sel], "", name);
+    } else if (menu.sel == AFTER_APP) {
+        open_menu(MENU_APPS);
+    } else if (menu.sel == AFTER_ITEM) {
+        open_menu(MENU_ITEMS);
+    } else {
+        choose(menu.sel, 0, "", "");
+    }
+}
+
+/* What is chosen, over the queue: the closed menu. */
+static void draw_after(void)
+{
+    char what[200], text[240];
+    int w, right = LIST_X + LIST_W - 20, y = TOP_Y - 6;
+    uint32_t c = cur.after.action == AFTER_NOTHING ? C_DIM : C_TEXT;
+
+    after_label(&cur.after, APP_NAME, what, sizeof(what));
+    snprintf(text, sizeof(text), "When finished: %s", what);
+    w = gfx_text_width(26, GFX_SEMI, text);
+    if (w > 520)
+        w = 520;
+    gfx_line(right - 16, y + 16, right - 9, y + 23, 2.5f, c);
+    gfx_line(right - 9, y + 23, right - 2, y + 16, 2.5f, c);
+    gfx_text(right - 30 - w, y + 4, 26, GFX_SEMI, c, text, w);
+    draw_button(right - 30 - w - 14 - (gfx_text_width(22, GFX_BOLD, "R3") + 22), y + 1, "R3", c);
+}
+
+static void draw_menu(void)
+{
+    static const char *const heads[] = { "", "When the queue is finished", "Start which app?",
+                                         "Start which of these, once it is installed?" };
+    int x = LIST_X + LIST_W - MENU_W, y = TOP_Y + 44, i, rows, h;
+    const char *empty = menu.open == MENU_APPS ?
+        menu.n_apps < 0 ? "The " CONSOLE " does not let " APP_NAME " see its apps." : "No apps were found." :
+        "Nothing in the queue is an install. Only a .pkg that the queue installs can be started.";
+
+    if (menu.sel < menu.top)
+        menu.top = menu.sel;
+    if (menu.sel >= menu.top + MENU_ROWS)
+        menu.top = menu.sel - MENU_ROWS + 1;
+    rows = menu.n < MENU_ROWS ? menu.n : MENU_ROWS;
+    h = 66 + (menu.n ? rows * MENU_ROW : 100) + 14;
+    gfx_round(x - 3, y - 3, MENU_W + 6, h + 6, 21, C_BG);
+    gfx_round(x, y, MENU_W, h, 18, C_RAISED);
+    gfx_text(x + 28, y + 20, 25, GFX_MEDIUM, C_DIM, heads[menu.open], MENU_W - 200);
+    if (menu.n > MENU_ROWS) {
+        char at[32];
+        snprintf(at, sizeof(at), "%d of %d", menu.sel + 1, menu.n);
+        gfx_text_right(x + MENU_W - 28, y + 20, 25, GFX_MEDIUM, C_DIM, at, 0);
+    }
+    y += 66;
+    if (menu.n == 0)
+        gfx_text_wrap(x + 28, y + 6, MENU_W - 56, 27, GFX_MEDIUM, C_TEXT, empty, 2, 1);
+    for (i = menu.top; i < menu.top + rows; i++, y += MENU_ROW) {
+        static const char *const starts[] = { "Launch an app...", "Launch an item of the queue..." };
+        int on = i == menu.sel, now;
+        char text[200];
+        if (menu.open == MENU_AFTER) {
+            after_choice c = cur.after;
+            c.action = i;
+            now = i == cur.after.action;
+            if (i >= AFTER_APP && !now)
+                snprintf(text, sizeof(text), "%s", starts[i - AFTER_APP]);
+            else
+                after_label(&c, APP_NAME, text, sizeof(text));
+        } else if (menu.open == MENU_APPS) {
+            snprintf(text, sizeof(text), "%s", menu.apps[i].name);
+            now = cur.after.action == AFTER_APP && strcmp(menu.apps[i].id, cur.after.title_id) == 0;
+        } else {
+            snprintf(text, sizeof(text), "%s", item_name(by_id(menu.items[i])));
+            now = cur.after.action == AFTER_ITEM && menu.items[i] == cur.after.item;
+        }
+        if (on)
+            gfx_round(x + 12, y, MENU_W - 24, MENU_ROW - 4, 12, C_TEXT);
+        gfx_text(x + 28, y + 11, 29, on ? GFX_SEMI : GFX_MEDIUM, on ? C_BG : C_TEXT, text, MENU_W - 110);
+        if (now) {   /* a tick */
+            gfx_line(x + MENU_W - 58, y + 29, x + MENU_W - 49, y + 38, 3.5f, on ? C_BG : C_OK);
+            gfx_line(x + MENU_W - 49, y + 38, x + MENU_W - 33, y + 20, 3.5f, on ? C_BG : C_OK);
+        }
+    }
+}
+
+/* It is about to happen. */
+static void draw_countdown(void)
+{
+    char what[200], text[240];
+    int w = 1000, h = 330, x = (GFX_W - w) / 2, y = (GFX_H - h) / 2, tw;
+
+    after_sentence(&cur.after, APP_NAME, CONSOLE, what, sizeof(what));
+    snprintf(text, sizeof(text), "%s in %d second%s", what, cur.after_in, cur.after_in == 1 ? "" : "s");
+    gfx_round(x - 4, y - 4, w + 8, h + 8, 28, C_BG);
+    gfx_round(x, y, w, h, 24, C_RAISED);
+    gfx_text(x + 48, y + 44, 28, GFX_MEDIUM, C_DIM, "The queue is finished", 0);
+    gfx_text_wrap(x + 48, y + 88, w - 96, 44, GFX_BOLD, C_TEXT, text, 2, 1);
+    tw = gfx_text_width(28, GFX_SEMI, "Do nothing");
+    gfx_round(x + 48, y + h - 106, 28 + 36 + 14 + tw + 28, 64, 14, C_TEXT);
+    draw_button(x + 76, y + h - 92, "o", C_BG);
+    gfx_text(x + 126, y + h - 91, 28, GFX_SEMI, C_BG, "Do nothing", 0);
+}
+
 /* ---- The whole screen ---- */
 
 /* The transfer in progress, under the file list. */
@@ -846,14 +1042,29 @@ static void draw_header(void)
 static void draw_footer(void)
 {
     int x = LIST_X;
+    if (cur.after_in > 0) {
+        draw_hint(x, "o", "Do nothing");
+        return;
+    }
+    if (menu.open) {
+        if (menu.n)
+            x = draw_hint(x, "x", "Choose");
+        draw_hint(x, "o", menu.open == MENU_AFTER ? "Close" : "Back");
+        return;
+    }
     if (view == VIEW_FILES) {
+        char what[200], text[240];
         if (cwd[0])
             x = draw_hint(x, "o", "Back");
         if (cwd[0])
             x = draw_hint(x, "t", "Download this whole folder");
         if (cur.active && !cur.install)
             x = draw_hint(x, "s", "Pause the download");
-        draw_hint(x, "OPTIONS", "Refresh");
+        x = draw_hint(x, "OPTIONS", "Refresh");
+        after_label(&cur.after, APP_NAME, what, sizeof(what));
+        snprintf(text, sizeof(text), "When finished: %s", what);
+        x += draw_button(x, 986, "R3", C_TEXT) + 12;
+        gfx_text(x, 988, 26, GFX_MEDIUM, cur.after.action == AFTER_NOTHING ? C_DIM : C_TEXT, text, RIGHT - x);
         return;
     }
     if (snap_n) {
@@ -959,9 +1170,14 @@ static void draw(void)
         draw_strip();
     } else {
         draw_queue();
+        draw_after();
         draw_queue_panel();
         gfx_text(LIST_X + 24, 936, 24, GFX_MEDIUM, scr.color, cur.status, LIST_W - 48);
     }
+    if (cur.after_in > 0)
+        draw_countdown();
+    else if (menu.open)
+        draw_menu();
     meta_unlock();
     draw_footer();
     gfx_present();
@@ -995,6 +1211,7 @@ int main(void)
     uint64_t repeat_at = 0;
     uint64_t last_bytes = 0;
     uint64_t last_us = 0;
+    int exits;
 
     setvbuf(stdout, NULL, _IONBF, 0);
     signal(SIGPIPE, SIG_IGN);
@@ -1030,6 +1247,7 @@ int main(void)
     meta_start(meta_client, APP_DIR "/covers");
     log_line("P5F " P5F_VERSION " start, server %s", cfg_url);
     load_dir("");
+    exits = cur.exits;
 
     for (;;) {
         unsigned b = os_pad();
@@ -1046,6 +1264,24 @@ int main(void)
             }
         }
         prev = b;
+
+        if (cur.exits > exits)
+            break;
+        exits = cur.exits;   /* it starts at 0 again with a new backend */
+
+        if (cur.after_in > 0) {
+            menu.open = MENU_CLOSED;
+            if (pressed & PAD_CIRCLE)
+                choose(AFTER_NOTHING, 0, "", "");
+            pressed = 0;
+        } else if (menu.open) {
+            menu_buttons(pressed);
+            pressed = 0;
+        } else if (pressed & PAD_R3) {
+            view = VIEW_QUEUE;
+            open_menu(MENU_AFTER);
+            pressed = 0;
+        }
 
         if (pressed & PAD_R1)
             view = VIEW_QUEUE;
@@ -1135,5 +1371,6 @@ int main(void)
 
         draw();
     }
-    return 0;
+    log_line("app: closed, the queue is finished");
+    exit(0);
 }

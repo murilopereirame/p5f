@@ -9,6 +9,7 @@
  *   GET  /api/state           -> as "state" in ipc.h, and version, server,
  *                                dest, space
  *   GET  /api/list?path=...   -> {entries: [{name, dir, size}]}
+ *   GET  /api/apps            -> {apps: [{id, name}]}, or {error}
  *   POST /api/do {cmd, ...}   -> the queue commands of commands.h
  *
  * A POST needs the header "X-P5F: 1", which other web sites cannot send.
