@@ -225,7 +225,7 @@ static const char *go_local(void)
     pthread_mutex_lock(&lock);
     local = 1;
     pthread_mutex_unlock(&lock);
-    log_line("app: no background part, the app does the work");
+    log_error("app: no background part, the app does the work");
     engine_status(ST_WARN, "No payload loader answers, so keep P5F open while it works.");
     return NULL;
 }

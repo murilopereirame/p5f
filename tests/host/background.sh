@@ -80,7 +80,7 @@ shot $SHOTS/downloading.ppm
 quit
 S
 check "the script ran to its end" [ $? -eq 0 ]
-check "the app was closed before the end" [ "$(grep -c "^done" "$DATA/p5f.log")" = 0 ]
+check "the app was closed before the end" [ "$(grep -c " done " "$DATA/p5f.log")" = 0 ]
 wait_log "done big.bin"
 check "a download goes on when the app is closed" cmp "$T/root/big.bin" "$T/dl/big.bin"
 check "the background part notifies" grep -q "NOTIFY Downloaded: big.bin" "$T/background.log"
@@ -169,7 +169,7 @@ press options
 quit
 S
 check "an install goes on when the app is closed" cmp "$T/root/pkgs/game.pkg" "$INSTALL_DIR/$GAME.pkg"
-check "it was not interrupted" [ "$(grep -c "^start pkgs" "$DATA/p5f.log")" = 1 ]
+check "it was not interrupted" [ "$(grep -c " start pkgs" "$DATA/p5f.log")" = 1 ]
 check "new settings replace it after the install" [ "$(bg_pid)" != "$OLD" ]
 check "the old one is gone" [ ! -d "/proc/$OLD" ]
 server X=1
@@ -211,14 +211,15 @@ log install pkgs/game.pkg
 quit
 S
 OLD=$(bg_pid)
-for _ in $(seq 100); do [ "$(stat -c %s "$INSTALL_DIR/$GAME.pkg.tmp" 2>/dev/null || echo 0)" -gt 9000000 ] && break; sleep 0.02; done
+# 9 MB in blocks: the file has its full size from the start.
+for _ in $(seq 100); do [ "$(stat -c %b "$INSTALL_DIR/$GAME.pkg.tmp" 2>/dev/null || echo 0)" -gt 18000 ] && break; sleep 0.02; done
 kill -SEGV "$OLD"
 app <<S
 log done pkgs/game.pkg
 quit
 S
 check "an install survives a crash" cmp "$T/root/pkgs/game.pkg" "$INSTALL_DIR/$GAME.pkg"
-check "the crash is in the log" grep -q "^background: crashed, signal 11 at main" "$DATA/p5f.log"
+check "the crash is in the log" grep -q "error background: crashed, signal 11 at main" "$DATA/p5f.log"
 check "the console was asked only once" [ "$(grep -c "^INSTALL " "$T/background.log")" = 1 ]
 check "it went on from the middle" grep -qE "^[1-9][0-9]{6,}-" "$INSTALL_DIR/$GAME.pkg.again"
 check "nothing is left of it" [ ! -e "$DATA/install.txt" ]
@@ -237,7 +238,7 @@ log done pkgs/game.pkg
 quit
 S
 check "an install that the console lost starts again" cmp "$T/root/pkgs/game.pkg" "$INSTALL_DIR/$GAME.pkg"
-check "the log says so" grep -qE "^(cannot go on with|the PS5 did not go on)" "$DATA/p5f.log"
+check "the log says so" grep -qE " (cannot go on with|the PS5 did not go on)" "$DATA/p5f.log"
 unset INSTALL_KEEPS
 stop_bg
 loader elfldr

@@ -36,7 +36,15 @@ int load_config(void);
 /* Cut the white space around s. */
 void trim(char *s);
 
-void log_line(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+/* The log, p5f.log. log_level in config.ini says what goes in. */
+enum { LOG_OFF, LOG_ERROR, LOG_INFO, LOG_DEBUG };
+int log_on(int level);
+void log_at(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+#define log_error(...) log_at(LOG_ERROR, __VA_ARGS__)
+#define log_line(...)  log_at(LOG_INFO, __VA_ARGS__)
+#define log_debug(...) log_at(LOG_DEBUG, __VA_ARGS__)
+/* The time and level that a line begins with. */
+void log_prefix(int level, char *out, size_t len);
 
 /* A client for the configured server (and CA file, if set). net can be NULL.
  * NULL if the url is not valid. */

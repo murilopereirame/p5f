@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <strings.h>
 #include <sys/stat.h>
 
@@ -11,6 +12,7 @@
 
 #define CONFIG_PATH APP_DIR "/config.ini"
 #define LOG_PATH    APP_DIR "/p5f.log"
+#define LOG_MAX     (4 * 1024 * 1024)  /* then it becomes p5f.log.old */
 #define RETRY_EXPIRE_DEFAULT 600 /* seconds a failure keeps counting */
 
 char cfg_url[512], cfg_token[256], cfg_dest[512] = APP_DIR "/downloads";
@@ -49,6 +51,8 @@ static void make_stamp(void)
     snprintf(cfg_stamp, sizeof(cfg_stamp), "%016llx", (unsigned long long)h);
 }
 
+static void set_log_level(const char *name);
+
 int load_config(void)
 {
     char line[1024];
@@ -80,7 +84,10 @@ int load_config(void)
                   "# The web page to manage P5F from a phone or PC. Its address and\n"
                   "# code are on the P5F screen (web_port = 0 turns it off):\n"
                   "# web_port = 8790\n"
-                  "# web_password = your own instead of the code\n", f);
+                  "# web_password = your own instead of the code\n"
+                  "# What goes in " LOG_PATH ": off, error, info, or debug (every\n"
+                  "# request to the server, to find a problem):\n"
+                  "# log_level = info\n", f);
             fclose(f);
         }
         return -1;
@@ -111,6 +118,8 @@ int load_config(void)
             cfg_web_port = atoi(eq + 1);
         else if (strcasecmp(line, "web_password") == 0)
             snprintf(cfg_web_password, sizeof(cfg_web_password), "%s", eq + 1);
+        else if (strcasecmp(line, "log_level") == 0)
+            set_log_level(eq + 1);
         else if (strcasecmp(line, "retry_expire") == 0 && eq[1]) {
             char *end;
             long v = strtol(eq + 1, &end, 10);
@@ -128,23 +137,79 @@ int load_config(void)
     return (cfg_url[0] && cfg_token[0] && strstr(cfg_token, "REPLACE") == NULL) ? 0 : -1;
 }
 
-static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
+/* ---- The log ------------------------------------------------------------- */
 
-void log_line(const char *fmt, ...)
+static const char *const levels[] = { "off", "error", "info", "debug" };
+static int log_level = -1;
+
+static void set_log_level(const char *name)
 {
-    va_list ap;
+    int i;
+    for (i = LOG_OFF; i <= LOG_DEBUG; i++)
+        if (strcasecmp(name, levels[i]) == 0)
+            log_level = i;
+}
+
+/* Some lines come before load_config. */
+int log_on(int level)
+{
+    char line[1024], name[16];
     FILE *f;
-    pthread_mutex_lock(&log_lock);
+    if (log_level < 0) {
+        log_level = LOG_INFO;
+        f = fopen(CONFIG_PATH, "r");
+        while (f && fgets(line, sizeof(line), f))
+            if (sscanf(line, " log_level = %15[a-zA-Z]", name) == 1)
+                set_log_level(name);
+        if (f)
+            fclose(f);
+    }
+    return level <= log_level;
+}
+
+void log_prefix(int level, char *out, size_t len)
+{
+    time_t now = time(NULL);
+    struct tm tm;
+    size_t n;
+    gmtime_r(&now, &tm);
+    n = strftime(out, len, "%Y-%m-%d %H:%M:%SZ", &tm);
+    snprintf(out + n, len - n, " %-5s ", levels[level]);
+}
+
+void log_at(int level, const char *fmt, ...)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    char prefix[48];
+    va_list ap;
+    long size = 0;
+    FILE *f;
+    if (!log_on(level))
+        return;
+    log_prefix(level, prefix, sizeof(prefix));
+    pthread_mutex_lock(&lock);
     f = fopen(LOG_PATH, "a");
     if (f) {
+        fputs(prefix, f);
         va_start(ap, fmt);
         vfprintf(f, fmt, ap);
         va_end(ap);
         fputc('\n', f);
+        size = ftell(f);
         fclose(f);
+        if (size > LOG_MAX)
+            rename(LOG_PATH, LOG_PATH ".old");
     }
-    pthread_mutex_unlock(&log_lock);
+    pthread_mutex_unlock(&lock);
 }
+
+static void log_request(void *user, const char *line)
+{
+    (void)user;
+    log_debug("%s", line);
+}
+
+/* ---- The server ---------------------------------------------------------- */
 
 p2f_client *new_client(int timeout_ms, const p2f_net *net)
 {
@@ -155,5 +220,7 @@ p2f_client *new_client(int timeout_ms, const p2f_net *net)
         p2f_client_set_ca_file(c, cfg_ca);
     if (net)
         p2f_client_set_net(c, net);
+    if (log_on(LOG_DEBUG))
+        p2f_client_set_log(c, log_request, NULL);
     return c;
 }
