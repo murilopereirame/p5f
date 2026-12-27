@@ -11,7 +11,7 @@
 # (with mbedTLS and cJSON) are compiled here with the PS5 SDK. The library
 # has no console code: ps5/platform_ps5.c has the hooks it needs.
 
-VERSION     := 1.01
+VERSION     := 1.02
 
 .DEFAULT_GOAL := all
 include deps.mk
