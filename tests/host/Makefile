@@ -10,7 +10,7 @@ OUT     ?= build/host-test
 PORTS   ?= 18790
 LIBP2F  := p2f-lib/build/host/libp2f.a
 APP_DIR := $(CURDIR)/$(OUT)/data
-CFLAGS  := -O2 -g -Wall -Wno-unused-parameter -Wno-format-truncation -pthread \
+CFLAGS  := -D_GNU_SOURCE -O2 -g -Wall -Wno-unused-parameter -Wno-format-truncation -pthread \
            -Isrc -isystem third_party/stb $(WG_INC) -Ip2f-lib/include \
            -Ip2f-lib/third_party/cJSON \
            -DAPP_DIR='"$(APP_DIR)"' -DP5F_VERSION='"test"' \

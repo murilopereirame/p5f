@@ -4,6 +4,7 @@
  * closed. The app starts it (launch.c) and shows what it does (backend.c).
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -11,6 +12,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 #include "commands.h"
@@ -24,6 +26,8 @@
 
 #define MAX_CONNECTIONS 32
 #define PROBE_S         5   /* see listener_check */
+
+int main(void);
 
 static char key[33];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -218,6 +222,40 @@ static void serve(int fd)
     }
 }
 
+/* ---- Crashes ------------------------------------------------------------- */
+
+/* Leave a line in the log: nobody sees a payload crash. The offset is from
+ * main, for `nm` and `addr2line` on the ELF of the same build. */
+static void crashed(int sig, siginfo_t *info, void *context)
+{
+    const ucontext_t *uc = context;
+    char line[160];
+    int fd = open(APP_DIR "/p5f.log", O_WRONLY | O_APPEND), n;
+#if defined(__linux__)
+    uintptr_t at = (uintptr_t)uc->uc_mcontext.gregs[REG_RIP];
+#else
+    uintptr_t at = (uintptr_t)uc->uc_mcontext.mc_rip;
+#endif
+    n = snprintf(line, sizeof(line), "background: crashed, signal %d at main%+lld, address %p\n", sig,
+                 (long long)at - (long long)(uintptr_t)main, info->si_addr);
+    if (fd >= 0 && write(fd, line, (size_t)n) == n)
+        close(fd);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static void log_crashes(void)
+{
+    static const int signals[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+    struct sigaction sa;
+    size_t i;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = crashed;
+    sa.sa_flags = SA_SIGINFO;
+    for (i = 0; i < sizeof(signals) / sizeof(*signals); i++)
+        sigaction(signals[i], &sa, NULL);
+}
+
 /* ---- Start --------------------------------------------------------------- */
 
 static int make_key(void)
@@ -267,6 +305,7 @@ int main(void)
 
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
+    log_crashes();
     os_background_init();
     if (load_config() != 0) {
         os_notify("P5F: set up the server in " APP_DIR "/config.ini first");
