@@ -30,6 +30,9 @@
  * user why, as far as it can). */
 int os_init(void);
 
+/* End the app and go back to the home screen. Does not return. */
+void os_exit(void);
+
 /* For the background part instead, which has neither. */
 void os_background_init(void);
 

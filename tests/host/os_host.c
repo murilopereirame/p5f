@@ -59,6 +59,11 @@ void os_notify(const char *msg)
 }
 void os_keep_awake(void) {}
 
+void os_exit(void)
+{
+    exit(0);
+}
+
 static int log_has(const char *text)
 {
     char line[4096];

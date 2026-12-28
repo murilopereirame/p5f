@@ -1039,6 +1039,10 @@ static void draw_header(void)
     }
 }
 
+/* O in the first folder ends the app when it is pressed twice within this. */
+#define EXIT_US 3000000
+static uint64_t exit_until;
+
 static void draw_footer(void)
 {
     int x = LIST_X;
@@ -1056,6 +1060,8 @@ static void draw_footer(void)
         char what[200], text[240];
         if (cwd[0])
             x = draw_hint(x, "o", "Back");
+        else
+            x = draw_hint(x, "o", os_now_us() < exit_until ? "Press again to exit" : "Exit");
         if (cwd[0])
             x = draw_hint(x, "t", "Download this whole folder");
         if (cur.active && !cur.install)
@@ -1211,7 +1217,7 @@ int main(void)
     uint64_t repeat_at = 0;
     uint64_t last_bytes = 0;
     uint64_t last_us = 0;
-    int exits;
+    int exits, leave = 0;
 
     setvbuf(stdout, NULL, _IONBF, 0);
     signal(SIGPIPE, SIG_IGN);
@@ -1265,7 +1271,7 @@ int main(void)
         }
         prev = b;
 
-        if (cur.exits > exits)
+        if (leave || cur.exits > exits)
             break;
         exits = cur.exits;   /* it starts at 0 again with a new backend */
 
@@ -1348,8 +1354,12 @@ int main(void)
             }
             if ((pressed & PAD_TRIANGLE) && cwd[0] && add(cwd, -1, 0))
                 backend_status(ST_INFO, "Queued folder: %s", cwd);
-            if (pressed & PAD_CIRCLE)
+            if ((pressed & PAD_CIRCLE) && cwd[0])
                 go_parent();
+            else if (pressed & PAD_CIRCLE) {
+                leave = now < exit_until;   /* the second press */
+                exit_until = now + EXIT_US;
+            }
             if (pressed & PAD_SQUARE)
                 backend_pause_active();
             if (pressed & PAD_OPTIONS)
@@ -1371,6 +1381,6 @@ int main(void)
 
         draw();
     }
-    log_line("app: closed, the queue is finished");
-    exit(0);
+    log_line("app: closed, %s", leave ? "by the user" : "the queue is finished");
+    os_exit();
 }
