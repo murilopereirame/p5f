@@ -19,6 +19,7 @@
 #include "install.h"
 #include "ipc.h"
 #include "listener.h"
+#include "mounts.h"
 #include "os.h"
 #include "p2f_platform.h"
 #include "titles.h"
@@ -342,12 +343,15 @@ static void state(const request *r)
     respond_json(r->fd, "200 OK", "", o);
 }
 
-/* A path on the server, as its listings give them: not empty, no "..", and
- * nothing that would break a line of the queue file. */
+/* A path on the server, as its listings give them, perhaps in a mount: not
+ * empty, no "..", and nothing that would break a line of the queue file. */
 static int good_path(const char *p)
 {
-    const char *part = p;
-    if (!*p || strlen(p) >= 1024)
+    const char *part;
+    if (strlen(p) >= 1024)
+        return 0;
+    p = part = path_text(p);
+    if (!*p)
         return 0;
     for (; ; p++) {
         if (*p == '/' || *p == '\0') {
@@ -397,6 +401,35 @@ static void list(const request *r)
     respond_json(r->fd, "200 OK", "", o);
 }
 
+/* The mounts of the server that the page can open. */
+static void mounts(const request *r)
+{
+    p2f_mount *m = NULL;
+    size_t n = 0, i;
+    p2f_client *c = new_client(15000, wg_tunnel_net());
+    int rc = c ? p2f_mounts(c, &m, &n) : P2F_ERR_ARG;
+    cJSON *o, *all;
+
+    /* A server from before mounts has none to choose from. */
+    if (rc != P2F_OK && p2f_last_status(c) != 404) {
+        respond_error(r->fd, "502 Bad Gateway", c ? p2f_last_error(c) : "The url in config.ini is not valid.");
+        p2f_client_free(c);
+        return;
+    }
+    o = cJSON_CreateObject();
+    all = cJSON_AddArrayToObject(o, "mounts");
+    for (i = 0; i < n; i++) {
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddStringToObject(x, "name", m[i].name);
+        cJSON_AddStringToObject(x, "path", m[i].path);
+        cJSON_AddBoolToObject(x, "start", m[i].is_start);
+        cJSON_AddItemToArray(all, x);
+    }
+    p2f_mounts_free(m, n);
+    p2f_client_free(c);
+    respond_json(r->fd, "200 OK", "", o);
+}
+
 /* What is installed on the console. */
 static void apps(const request *r)
 {
@@ -425,7 +458,8 @@ static void change(const request *r, const cJSON *msg)
     size_t n = strlen(remote);
     cJSON *out;
     if (strcmp(cmd, "push") == 0 &&
-        (!good_path(remote) || (ipc_num(msg, "install") && (n < 5 || strcasecmp(remote + n - 4, ".pkg") != 0)))) {
+        (!good_path(remote) || !remote[p2f_mount_len(remote)] ||
+         (ipc_num(msg, "install") && (n < 5 || strcasecmp(remote + n - 4, ".pkg") != 0)))) {
         respond_error(r->fd, "400 Bad Request", "That cannot be added to the queue.");
         return;
     }
@@ -459,6 +493,8 @@ static void api(const request *r, const char *what)
         state(r);
     else if (!post && strcmp(what, "list") == 0)
         list(r);
+    else if (!post && strcmp(what, "mounts") == 0)
+        mounts(r);
     else if (!post && strcmp(what, "apps") == 0)
         apps(r);
     else

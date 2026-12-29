@@ -32,7 +32,7 @@ async function until(what) {
 check("the page", (await call("/")).text.includes("<title>P5F</title>"));
 check("other sites cannot frame it", (await call("/")).headers.get("x-frame-options") === "DENY");
 check("an unknown page", (await call("/../config.ini")).status === 404);
-for (const p of ["/api/state", "/api/list?path=", "/api/apps"]) check(`${p} needs a login`, (await call(p)).status === 401);
+for (const p of ["/api/state", "/api/list?path=", "/api/apps", "/api/mounts"]) check(`${p} needs a login`, (await call(p)).status === 401);
 check("a change needs a login", (await push("zz.txt")).status === 401);
 check("a wrong cookie", (await call("/api/state", undefined, { cookie: "p5f=" + "0".repeat(32) })).status === 401);
 check("an empty cookie", (await call("/api/state", undefined, { cookie: "p5f=" })).status === 401);
@@ -52,6 +52,14 @@ check("a folder", (await call("/api/list?path=pkgs")).json?.entries[0].name === 
 check("a folder that is not there", (await call("/api/list?path=nope")).status === 502);
 for (const p of ["", "..", "../x", "a/../../x", "/etc/passwd", "a//b", "a\nW\t1\tb", "a/.", "x".repeat(1100)])
   check(`refuse the path ${JSON.stringify(p.slice(0, 20))}`, (await push(p)).status === 400);
+r = await call("/api/mounts");
+check("the mounts", JSON.stringify(r.json?.mounts) === JSON.stringify([{ name: "default", path: "", start: true },
+  { name: "Games SSD", path: "mount://Games SSD", start: false }]));
+check("the list of a mount", (await call("/api/list?path=" + encodeURIComponent("mount://Games SSD"))).json?.entries[0].name === "ssd.txt");
+for (const p of ["mount://", "mount://Games SSD", "mount://Games SSD/", "mount:///x", "mount://../x", "mount://a/../x"])
+  check(`refuse the path ${JSON.stringify(p)}`, (await push(p)).status === 400);
+check("download from a mount", (await push("mount://Games SSD/ssd.txt")).json?.ok === 1 && !!await until((s) => s.items[0]?.state === 3));
+await call("/api/do", { cmd: "clear" });
 check("only packages are installed", (await push("zz.txt", 1)).status === 400);
 check("an unknown command", (await call("/api/do", { cmd: "quit" })).status === 400);
 check("not JSON", (await call("/api/do", "{")).status === 400);

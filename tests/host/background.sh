@@ -299,7 +299,8 @@ check "it works after the settings are fixed" cmp "$T/root/zz.txt" "$T/dl/zz.txt
 # 9. The web page. It is there without the app; its code and logins stay the
 #    same after a restart, until web_password changes.
 stop_bg; reset
-server PREPARE_MS=700
+mkdir -p "$T/ssd"; echo ssd > "$T/ssd/ssd.txt"
+server PREPARE_MS=700 "MOUNTS=Games SSD=$T/ssd"
 backend() {
   "$DATA/p5f-background.elf" > "$T/alone.log" 2>&1 & echo $! >> "$T/pids"; disown
   for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/$((PORTS + 3))) 2>/dev/null && return; sleep 0.1; done

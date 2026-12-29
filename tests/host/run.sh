@@ -429,7 +429,123 @@ quit
 S
 check "no details while the server prepares" [ -z "$(ls "$DATA/covers")" ]
 
-# 9. No server: an error on the screen, no crash.
+# 9. Mounts: L2 opens the menu. The same path is in two of them.
+reset
+rm -f "$DATA/mount.txt"
+mkdir -p "$T/ssd/games/sub" "$T/usb"
+head -c 400000 /dev/urandom > "$T/ssd/games/sub/c.bin"
+head -c 1048576 /dev/urandom > "$T/ssd/zz.txt"
+make_pkg "$T/ssd/other.pkg" 3000000 $GAME ssd
+echo usb > "$T/usb/u.txt"
+M="MOUNTS=Games SSD=$T/ssd,7=$T/usb"
+server "$M" PREPARE_MS=700
+app <<S
+wait 300
+shot $SHOTS/mounts-closed.ppm
+press l2
+wait 50
+shot $SHOTS/mounts-menu.ppm
+press down
+press cross
+wait 300
+shot $SHOTS/mounts-other.ppm
+press circle
+wait 200
+press down
+press r2
+log done mount://Games SSD/other.pkg
+press down
+press cross
+log done mount://Games SSD/zz.txt
+press up
+press up
+press cross
+wait 300
+shot $SHOTS/mounts-folder.ppm
+press triangle
+log done mount://Games SSD/games
+press r1
+wait 100
+shot $SHOTS/mounts-queue.ppm
+press l1
+press circle
+wait 300
+press square
+press triangle
+wait 200
+quit
+S
+check "mounts: the script ran to its end" [ $? -eq 0 ]
+check "download from another mount" cmp "$T/ssd/zz.txt" "$DL/zz.txt"
+check "download a folder from another mount" diff -r "$T/ssd/games" "$DL/games"
+check "install from another mount" installed "$T/ssd/other.pkg" $GAME
+check "a message without mount://" grep -q "NOTIFY Downloaded: Games SSD/zz.txt" "$T/app.log"
+check "a whole mount is not queued" [ "$(grep -c " start " "$DATA/p5f.log")" = 3 ]
+check "the mount is remembered" [ "$(cat "$DATA/mount.txt")" = "Games SSD" ]
+
+# 9b. It starts in that mount. A paused item keeps its mount over a restart.
+reset
+server "$M" PREPARE_MS=3000
+app <<S
+wait 300
+press down
+press down
+press cross
+log start mount://Games SSD/zz.txt
+press square
+log paused mount://Games SSD/zz.txt
+press l2
+press down
+press cross
+wait 300
+press cross
+log done mount://3/u.txt
+quit
+S
+check "start in the mount chosen last" [ $? -eq 0 ]
+check "a mount with a number as its name" cmp "$T/usb/u.txt" "$DL/u.txt"
+app <<S
+wait 300
+press r1
+wait 100
+press cross
+log done mount://Games SSD/zz.txt
+quit
+S
+check "a queued item keeps its mount" cmp "$T/ssd/zz.txt" "$DL/zz.txt"
+rm -f "$DATA/p5f.log"
+app <<S
+wait 300
+press circle
+wait 50
+press circle
+wait 5000
+S
+check "O twice ends the app in any mount" grep -q "app: closed, by the user" "$DATA/p5f.log"
+
+# 9c. What was chosen is gone: the mount set for the user. No access to the
+#     default mount: another one. A server from before mounts: its files.
+first_file() { # NAME=value ... : queue the first file of the first screen
+  reset
+  server "$@"
+  app <<S
+wait 300
+press up
+press cross
+log done $FILE
+quit
+S
+}
+echo gone > "$DATA/mount.txt"
+FILE=mount://3/u.txt first_file "$M" USER_MOUNT=3
+check "the mount set for the user" cmp "$T/usb/u.txt" "$DL/u.txt"
+FILE="mount://Games SSD/zz.txt" first_file "$M" DENY_DEFAULT=1
+check "no access to the default mount" cmp "$T/ssd/zz.txt" "$DL/zz.txt"
+FILE=zz.txt first_file NO_MOUNTS=1
+check "a server without mounts" cmp "$T/root/zz.txt" "$DL/zz.txt"
+rm -f "$DATA/mount.txt"
+
+# 10. No server: an error on the screen, no crash.
 kill $SRV; wait $SRV 2>/dev/null; SRV=
 app <<S
 wait 500

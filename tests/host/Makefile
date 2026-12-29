@@ -18,7 +18,7 @@ CFLAGS  := -D_GNU_SOURCE -O2 -g -Wall -Wno-unused-parameter -Wno-format-truncati
            -DIPC_PORT=$(PORTS) -DLOADER_PORT='($(PORTS)+1)' -DWEBSRV_PORT='($(PORTS)+2)' \
            -DWEB_PORT='($(PORTS)+3)' -DAFTER_DELAY=2 \
            -DTITLE_DIRS='"$(CURDIR)/$(OUT)/titles"'
-BOTH    := $(WG_SRC) src/after.c src/config.c src/engine.c src/ipc.c src/pkg.c src/retry.c src/stream.c src/titles.c \
+BOTH    := $(WG_SRC) src/after.c src/config.c src/engine.c src/ipc.c src/mounts.c src/pkg.c src/retry.c src/stream.c src/titles.c \
            tests/host/os_host.c tests/host/install_host.c tests/host/power_host.c
 APP     := src/app.c src/backend.c src/fonts.c src/gfx.c src/launch.c src/meta.c
 objs     = $(patsubst %.c,$(OUT)/%.o,$(1))
