@@ -137,6 +137,7 @@ nav { display: none; }
     </section>
     <section id="files">
       <div class="head"><h2>Files</h2><button id="refresh" class="quiet">Refresh</button></div>
+      <div class="row after" id="mount-row" hidden><label for="mount">Mount</label><select id="mount"></select></div>
       <div class="row"><button id="up">Back</button><span id="path" class="dim"></span></div>
       <div class="row" id="folder-acts" style="margin:12px 0"><button id="get-folder">Download this folder</button>
         <button id="install-folder" class="main">Install all packages</button></div>
@@ -177,6 +178,9 @@ function icon(d, label, onclick, disabled) {
   return b;
 }
 const base = (p) => p.slice(p.lastIndexOf("/") + 1);
+/* A path in another mount than the server's default one is "mount://<name>/...". */
+const mountOf = (p) => /^mount:\/\/[^/]*/.exec(p)?.[0] ?? "";
+const plain = (p) => p.replace(/^mount:\/\//, "");
 const isPkg = (n) => /.\.pkg$/i.test(n) && !n.startsWith("._");
 function size(b) {
   const u = ["B", "KB", "MB", "GB", "TB"];
@@ -298,7 +302,7 @@ function item(q, i, all) {
   const facts = [q.size >= 0 ? size(q.size) : "Folder"];
   if (q.state === PAUSED && q.total > 0 && q.done > 0) facts.push(Math.floor(q.done / q.total * 100) + "% done");
   const sub = el("small", {}, el("span", { textContent: name, style: `color:var(${q.state === ACTIVE && q.install ? "--ok" : COLORS[q.state]})` }), ", " + facts.join(", "));
-  const what = el("div", { className: "what" }, el("b", { textContent: base(q.remote), title: q.remote }), sub);
+  const what = el("div", { className: "what" }, el("b", { textContent: base(q.remote), title: plain(q.remote) }), sub);
   if (q.note) what.append(el("small", { className: "err", textContent: q.note, style: "display:block;color:var(--err)" }));
   const acts = el("div", { className: "acts" });
   const add = (key, b) => { b.dataset.key = id + key; acts.append(b); };
@@ -382,6 +386,26 @@ const order = (a, b) => b.dir - a.dir || a.name.localeCompare(b.name, undefined,
 const join = (dir, name) => dir ? dir + "/" + name : name;
 const read = async (path) => (await api("list?path=" + encodeURIComponent(path))).entries.sort(order);
 
+/* The mounts, and the one to begin with: the last one chosen here, else what
+ * the server says. */
+let mounts = [];
+async function refresh() {
+  const first = !mounts.length && !cwd;
+  try { mounts = (await api("mounts")).mounts; }
+  catch (x) { if (x instanceof LoggedOut) return; }   /* the list of files says what is wrong */
+  if (first) cwd = (mounts.find((m) => m.name === localStorage.getItem("mount")) ?? mounts.find((m) => m.start))?.path ?? "";
+  $("mount-row").hidden = mounts.length < 2;
+  $("mount").replaceChildren(...mounts.map((m) => el("option", { value: m.path, textContent: m.name })));
+  $("mount").value = mountOf(cwd);
+  open(cwd);
+}
+$("mount").onchange = async (e) => {
+  const path = e.target.value, name = e.target.selectedOptions[0].textContent;
+  await open(path);
+  if (cwd === path) localStorage.setItem("mount", name);
+  else $("mount").value = mountOf(cwd);
+};
+
 async function open(path) {
   const mine = ++listing;
   $("files-error").textContent = "";
@@ -398,8 +422,8 @@ async function open(path) {
   drawEntries();
 }
 function drawEntries() {
-  $("path").textContent = [state?.server, ...cwd.split("/")].filter(Boolean).join(" / ");
-  $("up").hidden = $("folder-acts").hidden = !cwd;
+  $("path").textContent = [state?.server, ...plain(cwd).split("/")].filter(Boolean).join(" / ");
+  $("up").hidden = $("folder-acts").hidden = cwd === mountOf(cwd);
   $("install-folder").hidden = !entries.some((e) => e.dir || isPkg(e.name));
   $("entries").replaceChildren(...entries.map((e) => {
     const path = join(cwd, e.name), q = state?.items.find((q) => q.remote === path);
@@ -446,7 +470,7 @@ $("install-folder").onclick = async (e) => {
 };
 $("get-folder").onclick = () => add(cwd, -1, 0);
 $("up").onclick = () => open(cwd.includes("/") ? cwd.slice(0, cwd.lastIndexOf("/")) : "");
-$("refresh").onclick = () => open(cwd);
+$("refresh").onclick = refresh;
 
 function tab(files) {
   document.body.classList.toggle("files", files);
@@ -463,7 +487,7 @@ async function start() {
   $("app").hidden = false;
   shown = "";
   poll();
-  open(cwd);
+  refresh();
 }
 tab(false);
 start();

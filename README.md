@@ -80,6 +80,7 @@ File list:
 | Square | Pause the current download (the bytes stay on disk). |
 | Options | Refresh the list. |
 | R2 | [Install](#install-while-downloading) the `.pkg` under the cursor while it downloads, or every `.pkg` in the folder under the cursor. |
+| L2 | Choose a [mount](#mounts) of the server. |
 | R1 | Show the queue. |
 | R3 | Choose what to do [when the queue is finished](#when-the-queue-is-finished) (also in the queue). |
 
@@ -103,6 +104,15 @@ The log is in `/data/p5f/p5f.log`, with times in UTC. `log_level` in
 `config.ini` says what goes in: `off`, `error`, `info` (the default) or
 `debug`, which adds every request to the server and the address that answered
 it. At 4 MB it becomes `p5f.log.old`. The token is never in it.
+
+### Mounts
+
+If the server shares several folders ("mounts") with your account, the name of
+the open one is at the top right of the file list. L2 opens the menu to
+choose another; the queue can hold items from all of them. P5F starts in the
+one you chose last (kept in `/data/p5f/mount.txt`), else in the one that the
+server's admin set for you, else in the server's default one. Options reads
+the list of mounts again too.
 
 ### When the queue is finished
 
@@ -177,7 +187,8 @@ done.
 ### From a browser
 
 The background part has a web page: the queue with its progress and all its
-buttons, and the files on the server to download or install. It works while
+buttons, and the files on the server (of every [mount](#mounts)) to download
+or install. It works while
 you play, from any phone or PC in the same network.
 
 1. Open the address at the top of the P5F screen, for example

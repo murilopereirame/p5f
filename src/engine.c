@@ -11,6 +11,7 @@
 #include "config.h"
 #include "engine.h"
 #include "install.h"
+#include "mounts.h"
 #include "os.h"
 #include "p2f_platform.h"
 #include "pkg.h"
@@ -775,24 +776,24 @@ static void *worker(void *arg)
 
         if (rc == P2F_OK) {
             char msg[1100];
-            snprintf(msg, sizeof(msg), "%s: %s", install ? "Installed" : "Downloaded", remote);
+            snprintf(msg, sizeof(msg), "%s: %s", install ? "Installed" : "Downloaded", path_text(remote));
             set_status(ST_OK, "%s", msg);
             os_notify(msg);
             log_line("done %s", remote);
         } else if (rc == INSTALL_LATER) {
-            set_status(ST_INFO, "Later, after the games: %s", remote);
+            set_status(ST_INFO, "Later, after the games: %s", path_text(remote));
             log_line("later %s", remote);
         } else if (rc == P2F_ERR_ABORT) {
             if (i < 0) {
-                set_status(ST_INFO, "Cancelled: %s", remote);
+                set_status(ST_INFO, "Cancelled: %s", path_text(remote));
                 log_line("cancelled %s", remote);
             } else {
-                set_status(ST_INFO, "%s: %s", state == Q_PAUSED ? "Paused" : "Resuming", remote);
+                set_status(ST_INFO, "%s: %s", state == Q_PAUSED ? "Paused" : "Resuming", path_text(remote));
                 log_line("paused %s", remote);
             }
         } else {
             char msg[1300];
-            snprintf(msg, sizeof(msg), "Failed: %s - %s", remote, why);
+            snprintf(msg, sizeof(msg), "Failed: %s - %s", path_text(remote), why);
             set_status(ST_ERROR, "%s", msg);
             os_notify(msg);
             log_error("%s", msg);
