@@ -71,6 +71,22 @@ check "download a file" cmp "$T/root/big.bin" "$DL/big.bin"
 check "download a folder" diff -r "$T/root/games" "$DL/games"
 check "a notification for each finished download" [ "$(grep -c 'NOTIFY Downloaded' "$T/app.log")" = 2 ]
 
+# 2b. O twice in the first folder ends the app; once does nothing.
+app <<S
+wait 300
+press circle
+wait 3300
+press circle
+wait 200
+shot $SHOTS/exit.ppm
+press circle
+wait 5000
+shot $SHOTS/not-reached.ppm
+quit
+S
+check "O twice ends the app" grep -q "app: closed, by the user" "$DATA/p5f.log"
+check "O once does not" [ -f "$SHOTS/exit.ppm" -a ! -f "$SHOTS/not-reached.ppm" ]
+
 # 3. Pause while the server prepares the file, end the app, start it again:
 #    the paused item is still there; resume it.
 rm -rf "$DL" "$DATA/p5f.log"

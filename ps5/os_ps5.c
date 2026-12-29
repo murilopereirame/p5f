@@ -9,10 +9,12 @@
  */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
 #include <sys/event.h>
 
+#include "config.h"
 #include "gfx.h"
 #include "os.h"
 #include "tile.h"
@@ -81,6 +83,7 @@ int scePadClose(int handle);
 int sceUserServiceInitialize(void *param);
 int sceUserServiceGetLoginUserIdList(int users[MAX_USERS]);
 int sceSystemServiceHideSplashScreen(void);
+int sceSystemServiceLoadExec(const char *path, const char **argv);
 
 /* ---- Screen -------------------------------------------------------------- */
 
@@ -197,6 +200,19 @@ unsigned os_pad(void)
 }
 
 /* ---- The rest ------------------------------------------------------------ */
+
+void os_exit(void)
+{
+    /* As SDL's port does. exit() is no way to end an app with a screen: on
+     * firmware 14.40 it was reported to end in a SIGSYS, with the app still
+     * open for the system. */
+    int rc = sceSystemServiceLoadExec("exit", NULL);
+    if (rc != 0)
+        log_error("the app could not be closed: 0x%08x", (unsigned)rc);
+    else
+        sceKernelUsleep(10000000);   /* the system ends the app meanwhile */
+    exit(0);
+}
 
 int os_init(void)
 {

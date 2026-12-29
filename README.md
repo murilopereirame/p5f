@@ -46,7 +46,7 @@ running, and a way to copy files to it (for example FTP).
    `web_password` ([web page](#from-a-browser)), `log_level` ([log](#use)).
    A comment needs its own line, starting with `#`.
    Make the token on the server with `node src/server/cli.ts add-token <user> <name>`.
-5. Start the app again. To end it, close it from the PS5's own menu.
+5. Start the app again. To end it, press O twice in the first folder.
 
 ### Why not an app on the home screen?
 
@@ -76,7 +76,7 @@ File list:
 | Left / Right | Move one page. |
 | X | Open a folder, or add a file to the queue. |
 | Triangle | Add the current folder to the queue. |
-| O | Go to the parent folder. |
+| O | Go to the parent folder. In the first folder: press it twice to exit P5F. |
 | Square | Pause the current download (the bytes stay on disk). |
 | Options | Refresh the list. |
 | R2 | [Install](#install-while-downloading) the `.pkg` under the cursor while it downloads, or every `.pkg` in the folder under the cursor. |
