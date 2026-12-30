@@ -42,6 +42,7 @@ running, and a way to copy files to it (for example FTP).
    `url` can also be plain HTTP with a port (`http://10.0.0.1:8000`).
    Optional keys: `ca` ([HTTPS](#https)), `dns` ([host names](#host-names-dns)),
    `wireguard` ([WireGuard](#wireguard)), `retry_expire` ([retries](#retries)),
+   `connections` ([speed](#speed)),
    `auto_install` ([installs](#install-while-downloading)), `web_port` and
    `web_password` ([web page](#from-a-browser)), `log_level` ([log](#use)).
    A comment needs its own line, starting with `#`.
@@ -283,6 +284,14 @@ PersistentKeepalive = 25          # optional
 - A USB drive is at `/mnt/usb0`. FAT32 cannot keep files larger than 4 GB. Use exFAT.
 - The font (Figtree) has Latin characters. Others, such as Japanese, show as `?`.
 - If the screen cannot be opened, a notification shows the call that failed.
+
+## Speed
+
+A file is downloaded over 4 connections at the same time, because a single
+one often does not fill a long or busy path (or the WireGuard tunnel). Set
+`connections` in `config.ini` to 1 to 16 to change that; each needs 8 MiB of
+memory while a file downloads. More does not help when the download already
+fills your line. Installs while downloading always use 4.
 
 ## Retries
 

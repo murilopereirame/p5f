@@ -123,6 +123,7 @@ check "the queue file is empty at the end" [ ! -s "$DATA/queue.txt" ]
 
 # 4. The connection drops in the middle: retry and resume.
 rm -rf "$DL" "$DATA/p5f.log"
+echo "connections = 1" >> "$DATA/config.ini"
 server CUT_AFTER=5000000 RANGE_LOG="$T/ranges"
 app <<S
 wait 300
@@ -134,8 +135,27 @@ shot $SHOTS/retry.ppm
 log done big.bin
 quit
 S
+check "one connection: the drop is a failed try" grep -q "retry 1/8" "$DATA/p5f.log"
 check "a dropped connection resumes" cmp "$T/root/big.bin" "$DL/big.bin"
 check "the retry continued from the middle" grep -qE "bytes=[1-9]" "$T/ranges"
+
+# 4b. With several connections a dropped one is no failure.
+sed -i 's/^connections = 1$/connections = 3/' "$DATA/config.ini"
+for how in "PEAK_LOG=$T/peak" CUT_EVERY=700000; do
+rm -rf "$DL" "$DATA/p5f.log"
+server "$how"
+app <<S
+wait 300
+press down
+press cross
+log done big.bin
+quit
+S
+check "several connections (${how%%=*})" cmp "$T/root/big.bin" "$DL/big.bin"
+done
+check "as many as config.ini says" [ "$(cat "$T/peak")" = 3 ]
+check "dropped connections are no failed try" sh -c "! grep -q retry '$DATA/p5f.log'"
+sed -i '/^connections = /d' "$DATA/config.ini"
 
 # 5. Cancel takes the item out of the queue.
 rm -rf "$DL" "$DATA/p5f.log"

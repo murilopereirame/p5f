@@ -402,6 +402,8 @@ static int download_item(p2f_client *c, const char *remote, char *why, size_t wh
     p2f_download_opts opts = { on_progress, NULL, 1, 30000, 0 };
     int rc, n;
 
+    opts.connections = cfg_connections;
+
     for (;;) {
         rc = p2f_download_path(c, remote, cfg_dest, &opts, NULL, 0);
         snprintf(why, whylen, "%s", p2f_last_error(c));

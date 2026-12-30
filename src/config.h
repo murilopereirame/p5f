@@ -22,6 +22,7 @@
 extern char cfg_url[512], cfg_token[256], cfg_dest[512];
 extern char cfg_ca[512], cfg_dns[64], cfg_wg[512];
 extern int cfg_auto_install;
+extern int cfg_connections;       /* for one download; 0: the default of p2f-lib */
 extern int cfg_web_port;          /* 0: no web page */
 extern char cfg_web_password[64]; /* "": a code of our own */
 extern uint64_t cfg_retry_expire;
